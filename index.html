@@ -292,6 +292,12 @@ body{padding-bottom:calc(80px + env(safe-area-inset-bottom,0px))}
             </div>
             <div id="cxDraft" class="hint">올리면 지연건·오늘 주문 중에서 주문번호가 같은 주문을 찾아 보여드립니다. 확인 후 [취소로 반영]을 누르세요.</div>
             <div class="row" style="margin-top:10px"><button class="pri" id="cxApply" disabled>취소로 반영</button></div>
+            <div class="field" style="margin-top:18px;padding-top:14px;border-top:1px solid var(--line)">
+              <label for="ivFile">송장번호 파일 (출고번호 · 송장번호 두 칸)</label>
+              <input type="file" id="ivFile" accept=".xlsx,.xls,.csv">
+            </div>
+            <div id="ivDraft" class="hint">택배사에서 받은 송장번호 파일을 올리면 출고번호(사방넷 주문번호)로 상품을 찾아 송장번호를 붙입니다. 확인 후 [송장번호 저장]을 누르세요.</div>
+            <div class="row" style="margin-top:10px"><button class="pri" id="ivApply" disabled>송장번호 저장</button></div>
           </div>
           <details class="panel cfg" id="cfgBox">
             <summary><h2>설정</h2><span class="hint">매장·직원 이름·마감 시간·비밀번호 · 눌러서 열기</span></summary>
@@ -3474,7 +3480,7 @@ function renderAdmin(){
         '<td class="o3 full prod"><div class="prow">'+(imgUrl(imgKey(it))?'<img class="athumb" src="'+esc(imgUrl(imgKey(it)))+'" alt="" loading="lazy">':'')+'<div><b>'+esc(it.product)+'</b>'+(it.option?'<br>'+esc(it.option):'')+(shelfOf(it).length?'<br><span class="chip loc">매대 '+esc(shelfOf(it).join(' · '))+'</span>'+(it.pickShelf&&shelfOf(it).length>1?' <span class="chip">'+esc(it.pickBy||'')+' → '+esc(it.pickShelf)+'</span>':''):'')+'</div></div></td>'+
         '<td class="o4 num" data-l="수량">'+esc(it.qty)+'</td>'+
         '<td class="o5" data-l="구분">'+(it.bundleSize>1?'합배송 '+esc(it.bundleNo):'단품')+'</td>'+
-        '<td class="o6" data-l="주문번호">'+esc(ord(it.id,'orderNo'))+'</td>'+
+        '<td class="o6" data-l="주문번호">'+esc(ord(it.id,'orderNo'))+(it.invoice?'<br><span class="chip ok">송장 '+esc(it.invoice)+'</span>':'')+'</td>'+
         '<td class="o7" data-l="수령자">'+esc(ord(it.id,'recipient'))+'</td>'+
         '<td class="o2" data-l="상태"><span class="chip '+CHIP[v]+'">'+(v==='O'&&isHy(it)?(it.hyDone?'홈페이지 처리함':'홈페이지 처리 전'):v==='X'&&it.xPlan?planLabel(it):LABEL[v])+'</span>'+(it.arrived&&v!=='X'?' <span class="chip bundle">'+(it.arrived==='rt'?'RT 입고분':it.arrived==='hold'?'확인 후 출고':it.arrived==='soldout'?'품절건 재고 있음'+(it.contact&&it.contact!=='done'?' · 고객 취소 연락 확인':''):'리오더 입고분')+'</span>':'')+(sub?'<br><span class="hint">'+sub+'</span>':'')+'</td>'+
         '<td class="o8 full act"><div class="row">'+a+'</div></td></tr>';
@@ -3742,7 +3748,7 @@ async function ship(ids){
   const day=today(), ref=S.db.doc('shipped/'+day), now=Date.now();
   try{
     const snap=await ref.get(); const rows=Object.assign({}, snap.exists ? snap.data().rows : {});
-    ids.forEach(id=>{ const it=S.items.get(id); rows[id]={channel:it.channel, product:it.product, option:it.option||'', qty:it.qty, amount:amountOf(id,it), orderNo:String(ord(id,'orderNo')||''), at:now, ex:!!it.ex, shelf:takenShelf(it), shelfBy:it.pickBy||'', checkedBy:it.checkedBy||''}; });
+    ids.forEach(id=>{ const it=S.items.get(id); rows[id]={channel:it.channel, product:it.product, option:it.option||'', qty:it.qty, amount:amountOf(id,it), orderNo:String(ord(id,'orderNo')||''), sbNo:sbNoOf(id), invoice:it.invoice||'', at:now, ex:!!it.ex, shelf:takenShelf(it), shelfBy:it.pickBy||'', checkedBy:it.checkedBy||''}; });
     await w(()=>ref.set({month:day.slice(0,7), rows}));
     await pool(ids,4,id=>w(()=>S.db.doc('items/'+id).update({shipped:true, shippedAt:now, shipDay:day})));
     toast(ids.length+'건을 출고완료 처리했습니다.');
@@ -3774,7 +3780,7 @@ function renderMonth(){
   const chans=[...new Set(CH.concat(a.map(r=>r.channel)))];
   $('#mChan').innerHTML='<thead><tr><th>채널</th><th>건수</th><th>수량</th><th>금액</th></tr></thead><tbody>'+chans.map(c=>{ const l=a.filter(r=>r.channel===c); return '<tr><td>'+esc(c)+'</td><td class="num">'+l.length+'</td><td class="num">'+sum(l,'qty')+'</td><td class="num"><b>'+won(sum(l,'amount'))+'</b></td></tr>'; }).join('')+'</tbody>';
   a.sort((x,y)=> S.msort==='amt' ? (y.amount||0)-(x.amount||0) : (x.day<y.day?1:x.day>y.day?-1:(x.id<y.id?-1:1)));
-  $('#mTable').innerHTML='<thead><tr><th>출고일</th><th>채널</th><th>상품 / 옵션</th><th>수량</th><th>금액</th><th>주문번호</th><th>처리</th></tr></thead><tbody>'+
+  $('#mTable').innerHTML='<thead><tr><th>출고일</th><th>채널</th><th>상품 / 옵션</th><th>수량</th><th>금액</th><th>주문번호</th><th>송장번호</th><th>처리</th></tr></thead><tbody>'+
     (a.length?a.map(r=>'<tr data-id="'+esc(r.id)+'" data-day="'+esc(r.day)+'">'+
       '<td data-l="출고일">'+esc(r.day)+'</td>'+
       '<td data-l="채널">'+esc(r.channel)+(r.ex?' <span class="chip">예시</span>':'')+'</td>'+
@@ -3782,8 +3788,9 @@ function renderMonth(){
       '<td class="num" data-l="수량">'+esc(r.qty)+'</td>'+
       '<td class="num" data-l="금액">'+won(r.amount)+'</td>'+
       '<td class="full" data-l="주문번호">'+esc(r.orderNo)+'</td>'+
+      '<td class="full" data-l="송장번호">'+esc(r.invoice||(S.items.get(r.id)||{}).invoice||'')+'</td>'+
       '<td class="full act"><div class="row"><button class="sm" data-a="unship">출고완료 취소</button></div></td></tr>').join('')
-      :'<tr><td colspan="7" class="full"><div class="empty">이 달에 출고완료 처리한 주문이 없습니다. [주문 관리] 탭에서 [출고완료]를 누르면 여기에 모입니다.</div></td></tr>')+'</tbody>';
+      :'<tr><td colspan="8" class="full"><div class="empty">이 달에 출고완료 처리한 주문이 없습니다. [주문 관리] 탭에서 [출고완료]를 누르면 여기에 모입니다.</div></td></tr>')+'</tbody>';
 }
 $('#month').addEventListener('change', e => { if(e.target.value) watchMonth(e.target.value); });
 $('#sortDay').addEventListener('click', () => { S.msort='day'; renderMonth(); });
@@ -3792,7 +3799,7 @@ $('#dlMonth').addEventListener('click', async () => {
   if(!adminOk()) return;
   if(!S.ship.length){ toast('이 달 출고완료 건이 없습니다.'); return; }
   if(!window.XLSX||!S.dl){ toast('이 화면에서는 파일 저장을 쓸 수 없습니다. PC 브라우저에서 열어 주세요.'); return; }
-  const objs=S.ship.slice().sort((x,y)=>x.day<y.day?-1:x.day>y.day?1:0).map(r=>({'출고일':r.day,'채널':r.channel,'주문번호':r.orderNo,'상품명':r.product,'옵션':r.option,'수량':r.qty,'금액':r.amount}));
+  const objs=S.ship.slice().sort((x,y)=>x.day<y.day?-1:x.day>y.day?1:0).map(r=>({'출고일':r.day,'채널':r.channel,'주문번호':r.orderNo,'상품명':r.product,'옵션':r.option,'수량':r.qty,'금액':r.amount,'송장번호':r.invoice||(S.items.get(r.id)||{}).invoice||''}));
   const wb=XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(objs), '출고완료');
   try{ await S.dl.save({filename:'출고완료_'+S.month+'.xlsx', data:new Blob([XLSX.write(wb,{bookType:'xlsx',type:'array'})],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'})}); }catch(e){ toast('파일을 저장하지 못했습니다.'); }
 });
@@ -4114,11 +4121,65 @@ async function dlHyRaw(){
 }
 
 /* ---------- 엑셀 받기 / 정리 ---------- */
+/* 운송장 출력 파일 (택배 프로그램 양식 16칸) */
+const WB_HEAD=['받으시는 분','받으시는 분 전화','받는분담당자','받는분핸드폰','받는분우편번호','받는분총주소','수량','품목명','운임Type','지불조건','출고번호','특기사항','메모1','메모2','메모3','메모4'];
+function oCell(id, ...ks){ const o=S.orders.get(id); if(!o) return ''; for(const k of ks){ const i=o.header.findIndex(h=>String(h||'').replace(/\s/g,'').startsWith(k)); if(i>=0 && String(o.raw[i]||'').trim()!=='') return String(o.raw[i]).trim(); } return ''; }
+const sbNoOf = id => oCell(id,'주문번호(사방넷)');
+function wbRow(it){
+  const g=(...k)=>oCell(it.id,...k), name=g('수취인명','수령자','수취인'), t1=g('수취인전화번호1','수취인전화번호2'), t2=g('수취인전화번호2','수취인전화번호1');
+  const q=Number(g('수량'))||it.qty||1, p=g('상품명')||it.product||'', op=g('옵션')||it.option||'', no=g('주문번호(쇼핑몰)','주문번호')||String(ord(it.id,'orderNo')||'');
+  return [name,t1,name,t2,g('수취인우편번호','우편번호'),g('수취인주소','주소'),q,p+(op?' / '+op:' ')+' '+q+'개 ('+no+')','',g('배송결제')||'신용',sbNoOf(it.id),g('배송메세지','배송메시지'),'',g('쇼핑몰명','쇼핑몰'),no,''];
+}
+/* 송장번호 파일: 시트마다 [출고번호, 송장번호] 두 칸 (제목 줄이 있으면 그 칸을 씀) */
+async function readInvoices(f){
+  let buf=new Uint8Array(await f.arrayBuffer());
+  if(buf[0]===0xD0 && buf[1]===0xCF){ const pw=$('#filePw').value||ls.get('hp_filepw')||''; const dec=await decryptOffice(buf, pw, ()=>{}); if(dec) buf=dec; }
+  const wb=XLSX.read(buf,{type:'array'}), out=[];
+  const str=v=>typeof v==='number' ? (Number.isInteger(v)?String(v):String(v)) : String(v==null?'':v).trim();
+  wb.SheetNames.forEach(n=>{ const aoa=XLSX.utils.sheet_to_json(wb.Sheets[n],{header:1,raw:true,defval:''}).map(r=>r.map(str));
+    let ci=-1, cj=-1, st=0;
+    for(let r=0;r<Math.min(5,aoa.length);r++){ const t=aoa[r].map(c=>c.replace(/\s/g,'')); const a=t.findIndex(c=>/출고번호|주문번호\(사방넷\)/.test(c)), b=t.findIndex(c=>/송장|운송장/.test(c)); if(a>=0&&b>=0){ ci=a; cj=b; st=r+1; break; } }
+    for(let r=st;r<aoa.length;r++){ const row=aoa[r];
+      if(ci>=0){ if(row[ci]&&row[cj]) out.push([row[ci], row[cj].replace(/[^\d]/g,'')]); continue; }
+      const cells=row.filter(c=>c!==''); if(cells.length<2||cells.length>3) continue;
+      const nums=cells.filter(c=>/^\d[\d-]{7,16}$/.test(c)); if(nums.length>=2) out.push([nums[0], nums[1].replace(/[^\d]/g,'')]); }
+  });
+  return out;
+}
+S.iv=null;
+$('#ivFile').addEventListener('change', async e => {
+  const f=e.target.files[0], el=$('#ivDraft'); S.iv=null; $('#ivApply').disabled=true; if(!f) return;
+  if(!window.XLSX){ toast('엑셀 읽기 도구를 불러오지 못했습니다. 새로고침 후 다시 시도해 주세요.'); return; }
+  try{
+    el.textContent='읽는 중입니다…';
+    const pairs=await readInvoices(f), bySb=new Map();
+    sorted().forEach(it=>{ const no=sbNoOf(it.id); if(no){ if(!bySb.has(no)) bySb.set(no,[]); bySb.get(no).push(it); } });
+    const set=[], same=[], changed=[], miss=[];
+    pairs.forEach(([no,iv])=>{ const l=bySb.get(no); if(!l){ miss.push(no); return; } l.forEach(it=>{ if(it.invoice===iv) same.push(it); else { if(it.invoice) changed.push(it); set.push([it.id,iv]); } }); });
+    S.iv=set;
+    el.innerHTML='<b>송장 '+pairs.length+'줄</b> · 상품 찾음 <b>'+(set.length+same.length)+'건</b> (새로 붙일 송장 '+set.length+'건'+(changed.length?' · 송장번호 바뀜 '+changed.length+'건':'')+(same.length?' · 이미 같은 송장 '+same.length+'건':'')+')'+(miss.length?' · <span style="color:var(--no)">사이트에 없는 출고번호 '+miss.length+'건</span> ('+esc(miss.slice(0,5).join(', '))+(miss.length>5?' …':'')+')':'');
+    $('#ivApply').disabled=!set.length;
+  }catch(err){ el.textContent='읽지 못했습니다: '+(err.message||err); }
+});
+$('#ivApply').addEventListener('click', async () => {
+  const set=S.iv||[]; if(!set.length||!S.db) return;
+  $('#ivApply').disabled=true; const now=Date.now(), days=new Map();
+  try{
+    await pool(set,4,([id,iv])=>w(()=>S.db.doc('items/'+id).update({invoice:iv, invoiceAt:now})));
+    set.forEach(([id,iv])=>{ const it=S.items.get(id); if(it&&it.shipped&&it.shipDay){ if(!days.has(it.shipDay)) days.set(it.shipDay,[]); days.get(it.shipDay).push([id,iv]); } });
+    for(const [day,l] of days){ const ref=S.db.doc('shipped/'+day), snap=await ref.get(); if(!snap.exists) continue; const rows=Object.assign({}, snap.data().rows); l.forEach(([id,iv])=>{ if(rows[id]) rows[id]=Object.assign({}, rows[id], {invoice:iv}); }); await w(()=>ref.set({month:snap.data().month, rows})); }
+    toast(set.length+'건에 송장번호를 저장했습니다.'); S.iv=null; $('#ivFile').value=''; $('#ivDraft').textContent='저장했습니다. [기록 → 출고완료]와 주문 목록에서 송장번호를 볼 수 있습니다.';
+  }catch(e){ toast('송장번호를 저장하지 못했습니다. 다시 눌러 주세요.'); $('#ivApply').disabled=false; }
+});
 async function download(kind, name){
   if(!adminOk()) return;
   const list=sorted().filter(it=>view(it)===kind && !(kind==='O' && isHy(it)) && !(kind==='X' && (it.xPlan==='rt'||it.xPlan==='soldout')));
   if(!list.length){ toast('대상이 없습니다.'); return; }
   if(!window.XLSX||!S.dl){ toast('이 화면에서는 파일 저장을 쓸 수 없습니다. PC 브라우저에서 열어 주세요.'); return; }
+  if(kind==='O'){
+    const aoa=[WB_HEAD].concat(list.map(wbRow));
+    try{ return await saveXlsx(aoa, '운송장', name+'_'+today()+'.xlsx'); }catch(e){ toast('파일을 저장하지 못했습니다.'); return false; }
+  }
   const objs=list.map(it=>{ const o=S.orders.get(it.id), row={};
     if(kind==='O' && o) o.header.forEach((h,i)=>{ if(h) row[h]=o.raw[i]; });
     else { row['채널']=it.channel; row['주문번호']=ord(it.id,'orderNo'); row['상품명']=it.product; row['상품코드']=codeOf(it); row['옵션']=it.option; row['수량']=it.qty; row['구분']=it.bundleSize>1?'합배송 '+it.bundleNo:'단품'; }
