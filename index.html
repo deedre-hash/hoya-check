@@ -3481,7 +3481,7 @@ function renderAdmin(){
       const sub = v==='X' ? [it.checkedBy? esc(it.checkedBy)+' '+hm(it.checkedAt):'', it.xPlan==='soldout'&&ord(it.id,'phone')? '연락처 '+esc(ord(it.id,'phone')):''].filter(Boolean).join('<br>') : v==='cancel' ? (it.status==='O'?'O 체크 후 취소':'') : (v==='O'&&isHy(it)&&it.hyDone) ? '홈페이지 처리 '+hm(it.hyAt) : (it.checkedBy? esc(it.checkedBy)+' '+hm(it.checkedAt) : (o? esc(o)+' 찾는 중':''));
       return '<tr class="'+(v==='cancel'?'cx':'')+(S.sel.has(it.id)?' sel':'')+'" data-id="'+esc(it.id)+'">'+
         '<td class="o1" data-l="채널"><label class="ck"><input type="checkbox" data-sel'+(S.sel.has(it.id)?' checked':'')+' aria-label="선택"> '+esc(it.channel)+'</label>'+(it.ex?' <span class="chip">예시</span>':'')+'</td>'+
-        '<td class="o3 full prod"><div class="prow">'+(imgUrl(imgKey(it))?'<img class="athumb" src="'+esc(imgUrl(imgKey(it)))+'" alt="" loading="lazy">':'')+'<div><b>'+esc(it.product)+'</b>'+(it.option?'<br>'+esc(it.option):'')+(shelfOf(it).length?'<br><span class="chip loc">매대 '+esc(shelfOf(it).join(' · '))+'</span>'+(it.pickShelf&&shelfOf(it).length>1?' <span class="chip">'+esc(it.pickBy||'')+' → '+esc(it.pickShelf)+'</span>':''):'')+'</div></div></td>'+
+        '<td class="o3 full prod"><div class="prow">'+(imgUrl(imgKey(it))?'<img class="athumb" src="'+esc(imgUrl(imgKey(it)))+'" alt="" loading="lazy">':'')+'<div><b>'+esc(it.product)+'</b>'+(it.option?'<br>'+esc(it.option):'')+(roIn(it)?'<br><span class="chip bundle">리오더 입고분으로 출고 (매대 아님)</span>':'')+(!roIn(it)&&shelfOf(it).length?'<br><span class="chip loc">매대 '+esc(shelfOf(it).join(' · '))+'</span>'+(it.pickShelf&&shelfOf(it).length>1?' <span class="chip">'+esc(it.pickBy||'')+' → '+esc(it.pickShelf)+'</span>':''):'')+'</div></div></td>'+
         '<td class="o4 num" data-l="수량">'+esc(it.qty)+'</td>'+
         '<td class="o5" data-l="구분">'+(it.bundleSize>1?'합배송 '+esc(it.bundleNo):'단품')+'</td>'+
         '<td class="o6" data-l="주문번호">'+esc(ord(it.id,'orderNo'))+(it.invoice?'<br><span class="chip ok">송장 '+esc(it.invoice)+'</span> <button class="sm" data-a="ivDel">송장 지우기</button>':'')+'</td>'+
@@ -3853,12 +3853,14 @@ $('#dlMonth').addEventListener('click', async () => {
 });
 
 /* ---------- 매대별로 어디서 무엇을 뺐는지 엑셀 ---------- */
-function takenShelf(it){ if(it.pickShelf) return it.pickShelf; const l=shelfOf(it); return l.length===1 ? l[0] : l.length ? '미선택 ('+l.join(' / ')+')' : '매대 정보 없음'; }
+/* 리오더로 들어온 상품은 매대에서 빼지 않고 리오더 입고분으로 먼저 출고 */
+const roIn = it => it.arrived==='reorder';
+function takenShelf(it){ if(roIn(it)) return '리오더 입고분 (매대 아님)'; if(it.pickShelf) return it.pickShelf; const l=shelfOf(it); return l.length===1 ? l[0] : l.length ? '미선택 ('+l.join(' / ')+')' : '매대 정보 없음'; }
 async function dlShelf(rows, fname){
   if(!adminOk()) return;
   if(!rows.length){ toast('뺀 상품이 없습니다.'); return; }
   if(!window.XLSX||!S.dl){ toast('이 화면에서는 파일 저장을 쓸 수 없습니다. PC 브라우저에서 열어 주세요.'); return; }
-  const rk=x=>/^매대 정보 없음|^기록 없음/.test(x)?2:/^미선택/.test(x)?1:0;
+  const rk=x=>/^리오더 입고분/.test(x)?3:/^매대 정보 없음|^기록 없음/.test(x)?2:/^미선택/.test(x)?1:0;
   rows.sort((a,b)=>rk(a.shelf)-rk(b.shelf) || String(a.shelf).localeCompare(String(b.shelf),'ko',{numeric:true}) || String(a.product).localeCompare(String(b.product),'ko'));
   const detail=rows.map(r=>({'매대':r.shelf,'상품명':r.product,'옵션':r.option||'','GRC':r.grc||'','수량':Number(r.qty)||0,'채널':r.channel,'주문번호':r.orderNo||'','확인한 직원':r.checkedBy||'','매대 고른 직원':r.shelfBy||'','날짜':r.day||''}));
   const sum=new Map(); rows.forEach(r=>{ const k=r.shelf+'\u0000'+r.product+'\u0000'+(r.option||''); const x=sum.get(k)||{'매대':r.shelf,'상품명':r.product,'옵션':r.option||'','GRC':r.grc||'','수량 합계':0}; x['수량 합계']+=Number(r.qty)||0; sum.set(k,x); });
@@ -3955,7 +3957,7 @@ function shelfQty(it){
   return good.length ? good : all.map(x=>[x[0]+'(불량)',x[1]]);
 }
 function shelfOf(it){ return shelfQty(it).map(x=>x[0]); }
-const locChip = it => { const l=shelfQty(it); if(!l.length) return ''; if(l.length===1) return '<span class="chip loc">매대 '+esc(l[0][0])+'</span>';
+const locChip = it => { if(roIn(it)) return '<span class="chip bundle">리오더 입고분으로 출고 · 매대에서 빼지 마세요</span>'; const l=shelfQty(it); if(!l.length) return ''; if(l.length===1) return '<span class="chip loc">매대 '+esc(l[0][0])+'</span>';
   const pk=l.some(x=>x[0]===it.pickShelf) ? it.pickShelf : '';
   return '<span class="locpick" role="group" aria-label="가져갈 매대 선택">'+l.map(([n,q])=>'<button type="button" class="lp'+(n===pk?' on':'')+'" data-act="pick" data-sh="'+esc(n)+'" aria-pressed="'+(n===pk)+'">'+(n===pk?'✓ ':'')+esc(n)+' <small>'+q+'개</small></button>').join('')+'</span>'+(pk&&it.pickBy?'<span class="chip">'+esc(it.pickBy)+' 선택</span>':''); };
 async function saveShelfMap(prefix, map, extra){
