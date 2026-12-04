@@ -390,6 +390,7 @@ body{padding-bottom:calc(80px + env(safe-area-inset-bottom,0px))}
             <div class="row">
               <input type="month" id="month" aria-label="조회할 달">
               <div class="seg"><button class="sm" id="sortDay" data-sort="day">날짜순</button><button class="sm" id="sortAmt" data-sort="amt">금액 큰 순</button></div>
+              <button class="sm pri" id="dlSbIv">오늘 사방넷 송장 송신 파일</button>
               <button class="sm" id="dlMonth">이 달 엑셀 받기</button>
               <button class="sm" id="dlShelfMonth">이 달 매대별 엑셀</button>
             </div>
@@ -3804,6 +3805,21 @@ function renderMonth(){
       '<td class="full act"><div class="row"><button class="sm" data-a="unship">출고완료 취소</button></div></td></tr>').join('')
       :'<tr><td colspan="8" class="full"><div class="empty">이 달에 출고완료 처리한 주문이 없습니다. [주문 관리] 탭에서 [출고완료]를 누르면 여기에 모입니다.</div></td></tr>')+'</tbody>';
 }
+/* 사방넷 송장 송신용: 오늘 출고완료(더현대하이 제외) · A열 사방넷 주문번호 · B열 송장번호 */
+$('#dlSbIv').addEventListener('click', async () => {
+  if(!adminOk()) return;
+  if(!window.XLSX||!S.dl){ toast('이 화면에서는 파일 저장을 쓸 수 없습니다. PC 브라우저에서 열어 주세요.'); return; }
+  const d=today(); let rows={};
+  try{ const snap=await S.db.doc('shipped/'+d).get(); if(snap.exists) rows=snap.data().rows||{}; }catch(e){ toast('오늘 출고완료 기록을 읽지 못했습니다.'); return; }
+  const list=Object.keys(rows).map(id=>Object.assign({id}, rows[id])).filter(r=>r.channel!=='더현대하이' && !r.ex);
+  if(!list.length){ toast('오늘 출고완료한 사방넷 주문이 없습니다.'); return; }
+  const iv=r=>r.invoice||(S.items.get(r.id)||{}).invoice||'', no=r=>r.sbNo||sbNoOf(r.id)||'';
+  const ok=list.filter(r=>iv(r)&&no(r)), noIv=list.filter(r=>!iv(r)).length, noNo=list.filter(r=>iv(r)&&!no(r)).length;
+  if(!ok.length){ toast('송장번호가 등록된 오늘 출고완료 건이 없습니다. 먼저 송장번호 파일을 올려 주세요.'); return; }
+  const seen=new Set(), aoa=[['주문번호(사방넷)','송장번호']];
+  ok.forEach(r=>{ const k=no(r)+'|'+iv(r); if(seen.has(k)) return; seen.add(k); aoa.push([String(no(r)), String(iv(r))]); });
+  try{ if(await saveXlsx(aoa, '송장', '사방넷송장_'+d.replace(/-/g,'')+'.xlsx')) toast((aoa.length-1)+'건 받았습니다.'+(noIv?' · 송장 미등록 '+noIv+'건은 빠졌어요':'')+(noNo?' · 사방넷 주문번호를 모르는 '+noNo+'건은 빠졌어요':'')); }catch(e){ toast('파일을 저장하지 못했습니다.'); }
+});
 $('#mIv').addEventListener('click', e => { if(e.target.id==='mNoIv'){ S.mNoIv=!S.mNoIv; renderMonth(); } });
 document.addEventListener('input', e => { if(e.target.matches && e.target.matches('[data-ivin]')) S.ivDraft=e.target.value; });
 document.addEventListener('keydown', e => { if(e.key==='Enter' && e.target.matches && e.target.matches('[data-ivin]')){ const b=e.target.parentElement.querySelector('[data-a=ivSave]'); if(b) b.click(); } });
