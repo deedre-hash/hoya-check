@@ -3860,7 +3860,7 @@ const inName = a => (a==='rt'?'RT':'리오더')+' 입고분';
 const shipShelf=(r,it)=> roIn(r) ? inName(r.arrived)+' (매대 아님)' : (it && roIn(it)) ? inName(it.arrived)+' (매대 아님)' : (r.shelf||(it?takenShelf(Object.assign({id:r.id},it)):'기록 없음'));
 function takenShelf(it){ if(roIn(it)) return inName(it.arrived)+' (매대 아님)'; if(it.pickShelf) return it.pickShelf; const l=shelfOf(it); return l.length===1 ? l[0] : l.length ? '미선택 ('+l.join(' / ')+')' : '매대 정보 없음'; }
 /* Maker코드 = 매대 찾을 때 쓰는 코드 (재고실사·창고 재고 파일) */
-function makerOf(it){ const sh=S.shelf||{m:{},b:{}}, upc=upcOf(it); if(upc && sh.m[upc]) return upc; const b=sh.b[codeOf(it)]; return b ? b.split(',').filter(Boolean).join(', ') : ''; }
+function makerOf(it){ return makersFor(it).join(', '); }
 async function dlShelf(rows, fname){
   if(!adminOk()) return;
   if(!rows.length){ toast('뺀 상품이 없습니다.'); return; }
@@ -3955,9 +3955,27 @@ function upcOf(it){ const m=String(it.option||'').match(/\b(8\d{11,12})\b/); ret
 const home=()=>(S.cfg.homeStore||'김포');
 /* 매대 위치: shelf/m* = Maker코드→매대, shelf/b* = GRC→Maker코드 (창고 재고 파일에서) */
 S.shelf={m:{}, b:{}, meta:null, ids:[]};
+/* 의류 사이즈 맞추기: 주문 옵션(+상품명)에 창고 사이즈가 들어 있으면 그 사이즈 Maker코드만 */
+function sizeHit(size, text){
+  size=String(size||'').trim(); if(!size) return false;
+  const alts=[size]; let m;
+  if(/mo$/i.test(size)) alts.push(size.replace(/mo$/i,'개월'), size.replace(/mo$/i,'M'));
+  if((m=size.match(/^CN(\d+)$/i))) alts.push(m[1], m[1]+'cm');
+  if((m=size.match(/^(\d+)A(\d+)A$/i))) alts.push(m[1]+'/'+m[2]);
+  return alts.some(a=>new RegExp('(^|[^0-9A-Za-z])'+escRe(a).replace(/[\/-]/g,'[/\\-~]')+'([^0-9A-Za-z]|$)','i').test(text));
+}
+const optText = it => String(it.option||'')+' '+String(it.product||'');
+/* 이 주문의 Maker코드 후보: 바코드가 있으면 그것, 아니면 GRC의 Maker코드 중 사이즈가 맞는 것 */
+function makersFor(it){
+  const sh=S.shelf||{m:{},b:{}}, upc=upcOf(it);
+  if(upc && sh.m[upc]) return [upc];
+  const l=String(sh.b[codeOf(it)]||'').split(',').filter(Boolean).map(x=>{ const i=x.indexOf('|'); return i<0 ? {mk:x, size:''} : {mk:x.slice(0,i), size:x.slice(i+1)}; });
+  if(upc && l.some(x=>x.mk===upc)) return [upc];
+  if(l.length>1){ const t=optText(it), hit=l.filter(x=>sizeHit(x.size,t)); if(hit.length) return [...new Set(hit.map(x=>x.mk))]; }
+  return [...new Set(l.map(x=>x.mk))];
+}
 function shelfQty(it){
-  const sh=S.shelf, upc=upcOf(it); let makers=[];
-  if(upc && sh.m[upc]) makers=[upc]; else { const b=sh.b[codeOf(it)]; if(b) makers=b.split(','); }
+  const sh=S.shelf, makers=makersFor(it);
   const tot=new Map(); makers.forEach(mk=>String(sh.m[mk]||'').split(',').filter(Boolean).forEach(x=>{ const i=x.lastIndexOf(':'), n=x.slice(0,i), q=+x.slice(i+1)||0; tot.set(n,(tot.get(n)||0)+q); }));
   const all=[...tot.entries()].filter(x=>x[1]>0).sort((a,b)=>b[1]-a[1]), bad=x=>/불량|불령/.test(x[0]), good=all.filter(x=>!bad(x));
   return good.length ? good : all.map(x=>[x[0]+'(불량)',x[1]]);
@@ -3999,7 +4017,7 @@ $('#stockFile').addEventListener('change', async e => {
       const g=String(r[ci.grc]||'').trim().toUpperCase(), mk=String(r[ci.maker]||'').trim(); if(g) (grc[g]=grc[g]||[]).push(row); if(mk) (maker[mk]=maker[mk]||[]).push(row); n++; });
     const when=(aoa.slice(0,hi).flat().join(' ').match(/작성일시\s*:\s*([\d-]+\s[\d:]+)/)||[])[1]||'';
     S.stock={grc, maker, n, when, name:f.name};
-    if(S.isAdmin && S.unlocked){ const br={}; Object.keys(grc).forEach(g=>{ const ms=[...new Set(grc[g].map(r=>r.maker).filter(Boolean))]; if(ms.length) br[g]=ms.join(','); }); saveShelfMap('b', br, {at:Date.now(), name:f.name, n:Object.keys(br).length}).catch(()=>{}); }
+    if(S.isAdmin && S.unlocked){ const br={}; Object.keys(grc).forEach(g=>{ const ms=[...new Set(grc[g].filter(r=>r.maker).map(r=>r.maker+(r.size?'|'+r.size:'')))]; if(ms.length) br[g]=ms.join(','); }); saveShelfMap('b', br, {at:Date.now(), name:f.name, n:Object.keys(br).length}).catch(()=>{}); }
   }catch(err){ S.stock=null; info.textContent='읽지 못했습니다: '+(err.message||err); return; }
   renderAdmin();
 });
@@ -4118,13 +4136,15 @@ async function dlDayList(){
 }
 /* 리오더 양식 (보내주신 엑셀 열 순서 그대로) */
 const escRe=t=>String(t).replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
-function pickRow(it){
-  if(!S.stock) return null;
+function pickCands(it){
+  if(!S.stock) return [];
   const upc=upcOf(it), rows=(upc&&S.stock.maker[upc])||S.stock.grc[codeOf(it)]||[];
-  const hq=rows.filter(r=>r.store==='본사창고'), pool=hq.length?hq:rows; if(!pool.length) return null;
-  const opt=String(it.option||'')+' '+String(it.product||'');
-  return pool.find(r=>r.size && new RegExp('(^|[^0-9A-Za-z])'+escRe(r.size)+'([^0-9A-Za-z]|$)','i').test(opt)) || pool[0];
+  const hq=rows.filter(r=>r.store==='본사창고'), pool=hq.length?hq:rows; if(!pool.length) return [];
+  if(upc && S.stock.maker[upc]) return [pool[0]];
+  const uniq=[...new Map(pool.map(r=>[r.maker,r])).values()], t=optText(it), hit=uniq.filter(r=>sizeHit(r.size,t));
+  return hit.length ? hit : uniq;
 }
+function pickRow(it){ return pickCands(it)[0]||null; }
 const RO_HEAD=['출고구분\n1:출고 2:반품','출고일자','창고코드','매장코드','행사코드','MAKER코드','코드명','사이즈','수량','현재가(판매가)','총 출고액','구분','요청사항','상품명','상품코드','','','주문번호','채널','구분','','필요수량','김포재고','본사재고','입수팩','다른 마켓코드 후보','비고'];
 async function saveXlsx(aoa, sheet, filename, xls){
   const wb=XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(aoa), sheet);
@@ -4143,7 +4163,7 @@ async function dlReorderForm(again){
   list.forEach(it=>{ const r=pickRow(it), k=(r&&r.maker)||(codeOf(it)+'|'+(it.option||'')); const g=groups.get(k)||{it, r, need:0, orders:[], ch:new Set()}; g.need+=Number(it.qty)||1; const o=ord(it.id,'orderNo'); if(o) g.orders.push(o); g.ch.add(it.channel); groups.set(k,g); });
   const sumAt=(maker,f)=> S.stock&&maker ? (S.stock.maker[maker]||[]).filter(f).reduce((t,x)=>t+Math.max(0,x.qty),0) : '';
   const aoa=[RO_HEAD].concat([...groups.values()].map(g=>{ const r=g.r;
-    return ['1', d, '00', S.cfg.roStore||'3000', '00', r?r.maker:'', r?r.name:'', r?r.size:'', g.need, r&&r.price?r.price:'', r&&r.price?g.need*r.price:'', '온라인', (r&&r.pack&&g.need<r.pack)?'입수팩 이하':'', g.it.product, codeOf(g.it).toLowerCase(), '', '', g.orders.join(', '), [...g.ch].join(', '), '', '', g.need, r?sumAt(r.maker,x=>x.store.includes(home())):'', r?sumAt(r.maker,x=>x.store==='본사창고'):'', r&&r.pack?r.pack:'', '', ''];
+    return ['1', d, '00', S.cfg.roStore||'3000', '00', r?r.maker:'', r?r.name:'', r?r.size:'', g.need, r&&r.price?r.price:'', r&&r.price?g.need*r.price:'', '온라인', (r&&r.pack&&g.need<r.pack)?'입수팩 이하':'', g.it.product, codeOf(g.it).toLowerCase(), '', '', g.orders.join(', '), [...g.ch].join(', '), '', '', g.need, r?sumAt(r.maker,x=>x.store.includes(home())):'', r?sumAt(r.maker,x=>x.store==='본사창고'):'', r&&r.pack?r.pack:'', (()=>{ const c=pickCands(g.it).slice(1); return c.map(x=>x.maker+(x.size?'('+x.size+')':'')).join(', '); })(), ''];
   }));
   try{ if(await saveXlsx(aoa, d.slice(4), '리오더_'+d+'.xlsx')){ if(!again) await markFiled(list,'roFiledAt'); toast(groups.size+'개 상품('+list.length+'건) 리오더 파일을 받았습니다.'); } }catch(e){ toast('파일을 저장하지 못했습니다.'); }
 }
