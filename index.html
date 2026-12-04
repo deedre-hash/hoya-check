@@ -395,6 +395,7 @@ body{padding-bottom:calc(80px + env(safe-area-inset-bottom,0px))}
               <button class="sm" id="dlShelfMonth">이 달 매대별 엑셀</button>
             </div>
           </div>
+          <div id="mChF" class="row" style="margin:0 0 10px;align-items:center;flex-wrap:wrap"></div>
           <div class="stats" id="mStats" style="margin-bottom:10px"></div>
           <div class="hint" id="mHint"></div>
           <div class="tw" style="margin-bottom:12px"><table id="mChan" style="min-width:0"></table></div>
@@ -3781,16 +3782,21 @@ function watchMonth(m){
   renderMonth();
 }
 function renderMonth(){
-  const a=S.ship.slice(), sum=(l,k)=>l.reduce((t,r)=>t+(Number(r[k])||0),0);
-  $('#shipCnt').textContent=a.length;
+  const all=S.ship.slice(), sum=(l,k)=>l.reduce((t,r)=>t+(Number(r[k])||0),0);
+  $('#shipCnt').textContent=all.length;
+  /* 채널 필터: 고른 채널만 보기 (채널별 합계 표는 늘 전체) */
+  const chAll=[...new Set(CH.concat(all.map(r=>r.channel)))].filter(c=>all.some(r=>r.channel===c));
+  if(S.mch && !chAll.includes(S.mch)) S.mch='';
+  $('#mChF').innerHTML='<span class="hint" style="margin:0">채널</span>'+['', ...chAll].map(c=>'<button class="sm'+((S.mch||'')===c?' pri':'')+'" data-mch="'+esc(c)+'" aria-pressed="'+((S.mch||'')===c)+'">'+(c?esc(c)+' '+all.filter(r=>r.channel===c).length:'전체 '+all.length)+'</button>').join('');
+  const a=S.mch?all.filter(r=>r.channel===S.mch):all;
   $('#sortDay').setAttribute('aria-pressed',S.msort==='day'); $('#sortAmt').setAttribute('aria-pressed',S.msort==='amt');
   $('#mStats').innerHTML=[['출고 건수',a.length+'건'],['수량 합계',sum(a,'qty')+'개'],['금액 합계',won(sum(a,'amount'))]].map(s=>'<div class="stat"><b>'+esc(s[1])+'</b><span>'+s[0]+'</span></div>').join('');
   const zero=a.filter(r=>!r.amount).length;
   $('#mHint').textContent = zero ? '금액을 읽지 못한 '+zero+'건은 0원으로 계산했습니다. 엑셀에 결제금액(또는 판매가) 열이 있는지 확인해 주세요.' : '';
-  const chans=[...new Set(CH.concat(a.map(r=>r.channel)))];
-  $('#mChan').innerHTML='<thead><tr><th>채널</th><th>건수</th><th>수량</th><th>금액</th></tr></thead><tbody>'+chans.map(c=>{ const l=a.filter(r=>r.channel===c); return '<tr><td>'+esc(c)+'</td><td class="num">'+l.length+'</td><td class="num">'+sum(l,'qty')+'</td><td class="num"><b>'+won(sum(l,'amount'))+'</b></td></tr>'; }).join('')+'</tbody>';
+  const chans=[...new Set(CH.concat(all.map(r=>r.channel)))];
+  $('#mChan').innerHTML='<thead><tr><th>채널</th><th>건수</th><th>수량</th><th>금액</th></tr></thead><tbody>'+chans.map(c=>{ const l=all.filter(r=>r.channel===c); return '<tr data-mch="'+esc(c)+'" style="cursor:pointer'+(S.mch===c?';background:var(--sel,rgba(80,140,255,.15))':'')+'" title="이 채널만 보기"><td>'+esc(c)+'</td><td class="num">'+l.length+'</td><td class="num">'+sum(l,'qty')+'</td><td class="num"><b>'+won(sum(l,'amount'))+'</b></td></tr>'; }).join('')+'</tbody>';
   const days=[...new Set(a.map(r=>r.day))].sort().reverse();
-  $('#mDays').innerHTML='<thead><tr><th>날짜</th><th>건수</th><th>수량</th><th>매출</th><th>받기</th></tr></thead><tbody>'+(days.length?days.map(d=>{ const l=a.filter(r=>r.day===d); return '<tr><td>'+esc(dLabel(d))+'</td><td class="num">'+l.length+'</td><td class="num">'+sum(l,'qty')+'</td><td class="num"><b>'+won(sum(l,'amount'))+'</b></td><td><div class="row"><button class="sm" data-dshelf="'+esc(d)+'">매대별 엑셀</button><button class="sm" data-dsb="'+esc(d)+'">사방넷 송장 파일</button></div></td></tr>'; }).join(''):'<tr><td colspan="5"><div class="empty">이 달 출고완료가 없습니다.</div></td></tr>')+'</tbody>';
+  $('#mDays').innerHTML='<thead><tr><th>날짜</th><th>건수</th><th>수량</th><th>매출</th><th>받기</th></tr></thead><tbody>'+(days.length?days.map(d=>{ const l=a.filter(r=>r.day===d); return '<tr><td>'+esc(dLabel(d))+'</td><td class="num">'+l.length+'</td><td class="num">'+sum(l,'qty')+'</td><td class="num"><b>'+won(sum(l,'amount'))+'</b></td><td><div class="row"><button class="sm" data-dshelf="'+esc(d)+'">매대별 엑셀</button><button class="sm" data-dsb="'+esc(d)+'">사방넷 송장 파일</button></div></td></tr>'; }).join(''):'<tr><td colspan="5"><div class="empty">'+(S.mch?esc(S.mch)+' 채널은 ':'')+'이 달 출고완료가 없습니다.</div></td></tr>')+'</tbody>';
   const ivOf=r=>r.invoice||(S.items.get(r.id)||{}).invoice||'', needIv=r=>r.channel!=='더현대하이' && !r.ex && !ivOf(r), noIv=a.filter(needIv).length;
   $('#mIv').innerHTML=(noIv?'<span class="chip no">송장 미등록 '+noIv+'건</span><span class="hint">더현대하이 제외. 송장번호 파일을 올리거나 [입력]을 누르세요.</span>':'<span class="chip ok">송장 모두 등록됨</span><span class="hint">더현대하이 제외</span>')+((noIv||S.mNoIv)?' <button class="sm'+(S.mNoIv?' pri':'')+'" id="mNoIv">'+(S.mNoIv?'전체 보기':'미등록만 보기')+'</button>':'');
   if(S.mNoIv){ for(let i=a.length-1;i>=0;i--) if(!needIv(a[i])) a.splice(i,1); }
@@ -3829,6 +3835,8 @@ $('#mDays').addEventListener('click', e => {
   const sh=e.target.closest('[data-dshelf]'); if(sh){ const d=sh.dataset.dshelf; const rows=S.ship.filter(r=>r.day===d && !r.ex).map(r=>{ const it=S.items.get(r.id); return {id:r.id, maker:r.maker||'', shelf:shipShelf(r,it), product:r.product, option:r.option, grc:codeOf(r), qty:r.qty, channel:r.channel, orderNo:r.orderNo, checkedBy:r.checkedBy||(it&&it.checkedBy)||'', shelfBy:r.shelfBy||(it&&it.pickBy)||'', day:r.day}; }); dlShelf(rows, '매대별_뺀상품_'+d); return; }
   const sb=e.target.closest('[data-dsb]'); if(sb) sbIvFile(sb.dataset.dsb);
 });
+const mchClick = e => { const b=e.target.closest('[data-mch]'); if(!b) return; const c=b.dataset.mch; S.mch = (S.mch===c && b.tagName==='TR') ? '' : c; renderMonth(); };
+$('#mChF').addEventListener('click', mchClick); $('#mChan').addEventListener('click', mchClick);
 $('#mIv').addEventListener('click', e => { if(e.target.id==='mNoIv'){ S.mNoIv=!S.mNoIv; renderMonth(); } });
 document.addEventListener('input', e => { if(e.target.matches && e.target.matches('[data-ivin]')) S.ivDraft=e.target.value; });
 document.addEventListener('keydown', e => { if(e.key==='Enter' && e.target.matches && e.target.matches('[data-ivin]')){ const b=e.target.parentElement.querySelector('[data-a=ivSave]'); if(b) b.click(); } });
