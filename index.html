@@ -3445,7 +3445,7 @@ function renderAdmin(){
     if(S.wday!=='all') for(let i=rows.length-1;i>=0;i--) if(dKey(rows[i])!==S.wday) rows.splice(i,1);
     rows.sort((a,b)=>dKey(a)<dKey(b)?-1:dKey(a)>dKey(b)?1:0); }
   const hyTodo=by('hy').filter(it=>!it.hyDone);
-  $('#aTabNote').innerHTML = S.atab==='hy' ? '<div class="note">더현대하이는 홈페이지에 로그인해서 아래 주문의 [출고가능]을 누르고 송장을 출력하세요. 처리한 주문은 [홈페이지 처리함]을 누르면 [출고완료]를 할 수 있습니다.'+(hyTodo.length?' <button class="sm" id="copyHy">미처리 주문번호 '+hyTodo.length+'개 복사</button>':'')+(by('hy').length?' <button class="sm pri" id="dlHyRaw">출고가능 원본 엑셀 받기 ('+by('hy').length+'건)</button>':'')+'</div>'
+  $('#aTabNote').innerHTML = S.atab==='hy' ? '<div class="note">더현대하이는 홈페이지에 로그인해서 아래 주문의 [출고가능]을 누르고 송장을 출력하세요. 처리한 주문은 [홈페이지 처리함]을 누르면 [출고완료]를 할 수 있습니다.'+(hyTodo.length?' <button class="sm" id="copyHy">미처리 주문번호 '+hyTodo.length+'개 복사</button>':'')+' <button class="sm pri" id="dlHyRaw">출고가능 원본 엑셀 받기 ('+by('hy').length+'건)</button>'+'</div>'
     : S.atab==='X' ? (()=>{ const x=by('X'), c=k=>x.filter(it=>(it.xPlan||'')===k).length; return '<div class="hint">리오더 입고 대기 '+c('reorder')+' · RT 입고 대기 '+c('rt')+' · 품절취소 연락 '+c('soldout')+' · 아직 안 정함 '+c('')+'. [리오더 파일]·[RT 지시 파일]은 아직 받지 않은 건만 담고, 받은 뒤에는 [입고 대기] 탭으로 넘어가 입고일을 관리합니다. <button class="sm" id="againRo">오늘 리오더 파일 다시 받기</button> <button class="sm" id="againRt">오늘 RT 파일 다시 받기</button>'+(S.stock?' <button class="sm" id="allRo">본사창고 재고 있는 미정 건 모두 리오더로</button>':'')+'</div>'; })()
     : S.atab==='wait' ? (()=>{ const w0=by('wait'), cnt={}; w0.forEach(it=>{ const k=dKey(it); cnt[k]=(cnt[k]||0)+1; });
         const ks=Object.keys(cnt).sort(); const late=k=>k[0]==='1'&&k.slice(1)<today();
