@@ -344,6 +344,7 @@ body{padding-bottom:calc(80px + env(safe-area-inset-bottom,0px))}
             <button class="sm bx" id="wipe" data-on="all">전체 지우기</button>
           </div>
           <div id="aTabNote" style="margin-bottom:10px"></div>
+          <div class="stools" id="aSearch" hidden><input type="search" id="aQ" placeholder="상품명 · 주문번호 · 수령자 · 상품코드 검색" aria-label="지연건 검색"></div>
                 <div id="stockBox" class="note stockbox" hidden>
                   <div class="field" style="margin:0">
                     <label for="stockFile">창고 재고 파일 (창고매장재고) — 올리면 상품마다 본사창고·타매장 재고가 보입니다</label>
@@ -3420,6 +3421,7 @@ $('#staff').addEventListener('click', e => {
   if(b){ if(b.disabled) return; const a=b.dataset.act; if(a==='O'||a==='X') act.decide(id,a,false); else if(a==='pick') act.pick(id,b.dataset.sh); else if(act[a]) act[a](id); return; }
   if(!card.classList.contains('done') && !card.classList.contains('restock') && !card.classList.contains('mine')) act.claim(id);
 });
+$('#aQ').addEventListener('input', e => { S.aq=e.target.value; renderAdmin(); });
 $('#staff').addEventListener('input', e => { if(e.target.id==='sQ'){ S.sq=e.target.value; renderStaff(); } });
 $('#staff').addEventListener('change', e => { if(e.target.id==='sSort'){ S.ssort=e.target.value; ls.set('hp_ssort',S.ssort); renderStaff(); } });
 function setName(n){ S.name=n; ls.set('hp_name',n); render(); }
@@ -3444,6 +3446,10 @@ function renderAdmin(){
   if(S.atab==='wait'){ const ks=[...new Set(by('wait').map(dKey))]; if(S.wday!=='all' && !ks.includes(S.wday)) S.wday='all';
     if(S.wday!=='all') for(let i=rows.length-1;i>=0;i--) if(dKey(rows[i])!==S.wday) rows.splice(i,1);
     rows.sort((a,b)=>dKey(a)<dKey(b)?-1:dKey(a)>dKey(b)?1:0); }
+  $('#aSearch').hidden=S.atab!=='wait';
+  const aq=S.atab==='wait' ? String(S.aq||'').trim().toLowerCase().replace(/\s+/g,' ') : '';
+  if(aq){ const hit=it=>[it.product,it.option,codeOf(it),ord(it.id,'orderNo'),ord(it.id,'recipient'),it.memo,it.rtFrom].join(' ').toLowerCase().includes(aq);
+    for(let i=rows.length-1;i>=0;i--) if(!hit(rows[i])) rows.splice(i,1); }
   const hyTodo=by('hy').filter(it=>!it.hyDone);
   $('#aTabNote').innerHTML = S.atab==='hy' ? '<div class="note">더현대하이는 홈페이지에 로그인해서 아래 주문의 [출고가능]을 누르고 송장을 출력하세요. 처리한 주문은 [홈페이지 처리함]을 누르면 [출고완료]를 할 수 있습니다.'+(hyTodo.length?' <button class="sm" id="copyHy">미처리 주문번호 '+hyTodo.length+'개 복사</button>':'')+' <button class="sm pri" id="dlHyRaw">출고가능 원본 엑셀 받기 ('+by('hy').length+'건)</button>'+'</div>'
     : S.atab==='X' ? (()=>{ const x=by('X'), c=k=>x.filter(it=>(it.xPlan||'')===k).length; return '<div class="hint">리오더 입고 대기 '+c('reorder')+' · RT 입고 대기 '+c('rt')+' · 품절취소 연락 '+c('soldout')+' · 아직 안 정함 '+c('')+'. [리오더 파일]·[RT 지시 파일]은 아직 받지 않은 건만 담고, 받은 뒤에는 [입고 대기] 탭으로 넘어가 입고일을 관리합니다. <button class="sm" id="againRo">오늘 리오더 파일 다시 받기</button> <button class="sm" id="againRt">오늘 RT 파일 다시 받기</button>'+(S.stock?' <button class="sm" id="allRo">본사창고 재고 있는 미정 건 모두 리오더로</button>':'')+'</div>'; })()
