@@ -397,6 +397,7 @@ body{padding-bottom:calc(80px + env(safe-area-inset-bottom,0px))}
           <div class="stats" id="mStats" style="margin-bottom:10px"></div>
           <div class="hint" id="mHint"></div>
           <div class="tw" style="margin-bottom:12px"><table id="mChan" style="min-width:0"></table></div>
+          <div id="mIv" class="row" style="margin:0 0 8px;align-items:center"></div>
           <div class="tw"><table id="mTable" class="rt"></table></div>
         </div>
       </div>
@@ -3480,7 +3481,7 @@ function renderAdmin(){
         '<td class="o3 full prod"><div class="prow">'+(imgUrl(imgKey(it))?'<img class="athumb" src="'+esc(imgUrl(imgKey(it)))+'" alt="" loading="lazy">':'')+'<div><b>'+esc(it.product)+'</b>'+(it.option?'<br>'+esc(it.option):'')+(shelfOf(it).length?'<br><span class="chip loc">매대 '+esc(shelfOf(it).join(' · '))+'</span>'+(it.pickShelf&&shelfOf(it).length>1?' <span class="chip">'+esc(it.pickBy||'')+' → '+esc(it.pickShelf)+'</span>':''):'')+'</div></div></td>'+
         '<td class="o4 num" data-l="수량">'+esc(it.qty)+'</td>'+
         '<td class="o5" data-l="구분">'+(it.bundleSize>1?'합배송 '+esc(it.bundleNo):'단품')+'</td>'+
-        '<td class="o6" data-l="주문번호">'+esc(ord(it.id,'orderNo'))+(it.invoice?'<br><span class="chip ok">송장 '+esc(it.invoice)+'</span>':'')+'</td>'+
+        '<td class="o6" data-l="주문번호">'+esc(ord(it.id,'orderNo'))+(it.invoice?'<br><span class="chip ok">송장 '+esc(it.invoice)+'</span> <button class="sm" data-a="ivDel">송장 지우기</button>':'')+'</td>'+
         '<td class="o7" data-l="수령자">'+esc(ord(it.id,'recipient'))+'</td>'+
         '<td class="o2" data-l="상태"><span class="chip '+CHIP[v]+'">'+(v==='O'&&isHy(it)?(it.hyDone?'홈페이지 처리함':'홈페이지 처리 전'):v==='X'&&it.xPlan?planLabel(it):LABEL[v])+'</span>'+(it.arrived&&v!=='X'?' <span class="chip bundle">'+(it.arrived==='rt'?'RT 입고분':it.arrived==='hold'?'확인 후 출고':it.arrived==='soldout'?'품절건 재고 있음'+(it.contact&&it.contact!=='done'?' · 고객 취소 연락 확인':''):'리오더 입고분')+'</span>':'')+(sub?'<br><span class="hint">'+sub+'</span>':'')+'</td>'+
         '<td class="o8 full act"><div class="row">'+a+'</div></td></tr>';
@@ -3544,6 +3545,12 @@ $('#admin').addEventListener('click', async e => {
   if(a==='O'||a==='X') return act.decide(id,a,true);
   if(a==='cancel'){ if(armedCancel!==id){ armedCancel=id; b.textContent='취소 확정'; b.classList.add('bx'); setTimeout(()=>{ if(armedCancel===id) armedCancel=''; },3500); return; } armedCancel=''; }
   if(a==='ship') return ship([id]);
+  if(a==='ivEdit'){ S.ivEdit=id; S.ivDraft=null; renderMonth(); const x=document.querySelector('[data-ivin]'); if(x) x.focus(); return; }
+  if(a==='ivCancel'){ S.ivEdit=''; S.ivDraft=null; renderMonth(); return; }
+  if(a==='ivSave'||a==='ivDel'){ const dd=b.closest('[data-day]'), it0=S.items.get(id)||{}, day=dd?dd.dataset.day:(it0.shipped?it0.shipDay:''), x=document.querySelector('[data-ivin]'), v=a==='ivDel'?'':String(x?x.value:'').replace(/[^\d]/g,'');
+    if(a==='ivSave' && !v){ toast('송장번호를 숫자로 넣어 주세요. 지우려면 [지우기]를 누르세요.'); return; }
+    if(a==='ivDel' && !arm(b,'한 번 더 누르면 지움')) return;
+    await setInvoice(id, day, v); S.ivEdit=''; S.ivDraft=null; render(); toast(v?'송장번호를 저장했습니다.':'송장번호를 지웠습니다.'); return; }
   if(a==='unship'){ if(!arm(b,'한 번 더 누르면 취소')) return; return unship(id, b.closest('[data-day]') ? b.closest('[data-day]').dataset.day : ''); }
   if(act[a]) act[a](id);
 });
@@ -3779,6 +3786,9 @@ function renderMonth(){
   $('#mHint').textContent = zero ? '금액을 읽지 못한 '+zero+'건은 0원으로 계산했습니다. 엑셀에 결제금액(또는 판매가) 열이 있는지 확인해 주세요.' : '';
   const chans=[...new Set(CH.concat(a.map(r=>r.channel)))];
   $('#mChan').innerHTML='<thead><tr><th>채널</th><th>건수</th><th>수량</th><th>금액</th></tr></thead><tbody>'+chans.map(c=>{ const l=a.filter(r=>r.channel===c); return '<tr><td>'+esc(c)+'</td><td class="num">'+l.length+'</td><td class="num">'+sum(l,'qty')+'</td><td class="num"><b>'+won(sum(l,'amount'))+'</b></td></tr>'; }).join('')+'</tbody>';
+  const ivOf=r=>r.invoice||(S.items.get(r.id)||{}).invoice||'', needIv=r=>r.channel!=='더현대하이' && !r.ex && !ivOf(r), noIv=a.filter(needIv).length;
+  $('#mIv').innerHTML=(noIv?'<span class="chip no">송장 미등록 '+noIv+'건</span><span class="hint">더현대하이 제외. 송장번호 파일을 올리거나 [입력]을 누르세요.</span>':'<span class="chip ok">송장 모두 등록됨</span><span class="hint">더현대하이 제외</span>')+((noIv||S.mNoIv)?' <button class="sm'+(S.mNoIv?' pri':'')+'" id="mNoIv">'+(S.mNoIv?'전체 보기':'미등록만 보기')+'</button>':'');
+  if(S.mNoIv){ for(let i=a.length-1;i>=0;i--) if(!needIv(a[i])) a.splice(i,1); }
   a.sort((x,y)=> S.msort==='amt' ? (y.amount||0)-(x.amount||0) : (x.day<y.day?1:x.day>y.day?-1:(x.id<y.id?-1:1)));
   $('#mTable').innerHTML='<thead><tr><th>출고일</th><th>채널</th><th>상품 / 옵션</th><th>수량</th><th>금액</th><th>주문번호</th><th>송장번호</th><th>처리</th></tr></thead><tbody>'+
     (a.length?a.map(r=>'<tr data-id="'+esc(r.id)+'" data-day="'+esc(r.day)+'">'+
@@ -3788,9 +3798,22 @@ function renderMonth(){
       '<td class="num" data-l="수량">'+esc(r.qty)+'</td>'+
       '<td class="num" data-l="금액">'+won(r.amount)+'</td>'+
       '<td class="full" data-l="주문번호">'+esc(r.orderNo)+'</td>'+
-      '<td class="full" data-l="송장번호">'+esc(r.invoice||(S.items.get(r.id)||{}).invoice||'')+'</td>'+
+      '<td class="full" data-l="송장번호">'+(S.ivEdit===r.id
+        ? '<div class="row"><input type="text" inputmode="numeric" data-ivin value="'+esc(S.ivDraft!=null?S.ivDraft:ivOf(r))+'" placeholder="송장번호" style="width:150px" aria-label="송장번호"><button class="sm pri" data-a="ivSave">저장</button>'+(ivOf(r)?'<button class="sm bx" data-a="ivDel">지우기</button>':'')+'<button class="sm" data-a="ivCancel">닫기</button></div>'
+        : '<div class="row">'+(ivOf(r)?esc(ivOf(r)):needIv(r)?'<span class="chip no">송장 미등록</span>':'')+'<button class="sm" data-a="ivEdit">'+(ivOf(r)?'수정':'입력')+'</button></div>')+'</td>'+
       '<td class="full act"><div class="row"><button class="sm" data-a="unship">출고완료 취소</button></div></td></tr>').join('')
       :'<tr><td colspan="8" class="full"><div class="empty">이 달에 출고완료 처리한 주문이 없습니다. [주문 관리] 탭에서 [출고완료]를 누르면 여기에 모입니다.</div></td></tr>')+'</tbody>';
+}
+$('#mIv').addEventListener('click', e => { if(e.target.id==='mNoIv'){ S.mNoIv=!S.mNoIv; renderMonth(); } });
+document.addEventListener('input', e => { if(e.target.matches && e.target.matches('[data-ivin]')) S.ivDraft=e.target.value; });
+document.addEventListener('keydown', e => { if(e.key==='Enter' && e.target.matches && e.target.matches('[data-ivin]')){ const b=e.target.parentElement.querySelector('[data-a=ivSave]'); if(b) b.click(); } });
+/* 송장번호 저장: 출고완료 기록(shipped/날짜)과 주문(items) 둘 다 */
+async function setInvoice(id, day, iv){
+  const now=Date.now();
+  try{
+    if(S.items.has(id)) await w(()=>S.db.doc('items/'+id).update({invoice:iv, invoiceAt:now}));
+    if(day){ const ref=S.db.doc('shipped/'+day), snap=await ref.get(); if(snap.exists){ const rows=Object.assign({}, snap.data().rows); if(rows[id]){ rows[id]=Object.assign({}, rows[id], {invoice:iv}); await w(()=>ref.set({month:snap.data().month, rows})); } } }
+  }catch(e){ toast('송장번호를 저장하지 못했습니다.'); throw e; }
 }
 $('#month').addEventListener('change', e => { if(e.target.value) watchMonth(e.target.value); });
 $('#sortDay').addEventListener('click', () => { S.msort='day'; renderMonth(); });
@@ -4147,28 +4170,34 @@ async function readInvoices(f){
   return out;
 }
 S.iv=null;
+/* 송장번호 파일: 새 송장은 바로 붙이고, 이미 다른 송장이 있으면 하나씩 [교체] 체크해야 바꾼다 (두 번 출력 = 중복 출고 방지) */
 $('#ivFile').addEventListener('change', async e => {
   const f=e.target.files[0], el=$('#ivDraft'); S.iv=null; $('#ivApply').disabled=true; if(!f) return;
   if(!window.XLSX){ toast('엑셀 읽기 도구를 불러오지 못했습니다. 새로고침 후 다시 시도해 주세요.'); return; }
   try{
     el.textContent='읽는 중입니다…';
-    const pairs=await readInvoices(f), bySb=new Map();
-    sorted().forEach(it=>{ const no=sbNoOf(it.id); if(no){ if(!bySb.has(no)) bySb.set(no,[]); bySb.get(no).push(it); } });
-    const set=[], same=[], changed=[], miss=[];
-    pairs.forEach(([no,iv])=>{ const l=bySb.get(no); if(!l){ miss.push(no); return; } l.forEach(it=>{ if(it.invoice===iv) same.push(it); else { if(it.invoice) changed.push(it); set.push([it.id,iv]); } }); });
-    S.iv=set;
-    el.innerHTML='<b>송장 '+pairs.length+'줄</b> · 상품 찾음 <b>'+(set.length+same.length)+'건</b> (새로 붙일 송장 '+set.length+'건'+(changed.length?' · 송장번호 바뀜 '+changed.length+'건':'')+(same.length?' · 이미 같은 송장 '+same.length+'건':'')+')'+(miss.length?' · <span style="color:var(--no)">사이트에 없는 출고번호 '+miss.length+'건</span> ('+esc(miss.slice(0,5).join(', '))+(miss.length>5?' …':'')+')':'');
-    $('#ivApply').disabled=!set.length;
+    const pairs=await readInvoices(f), bySb=new Map(), add=(no,t)=>{ if(!no) return; if(!bySb.has(no)) bySb.set(no,[]); if(!bySb.get(no).some(x=>x.id===t.id)) bySb.get(no).push(t); };
+    sorted().forEach(it=>add(sbNoOf(it.id), {id:it.id, day:it.shipped?it.shipDay:'', cur:it.invoice||'', product:it.product, channel:it.channel}));
+    (S.ship||[]).forEach(r=>{ if(!S.items.has(r.id)) add(r.sbNo, {id:r.id, day:r.day, cur:r.invoice||'', product:r.product, channel:r.channel}); });
+    const fresh=[], chg=[], same=[], miss=[], seen=new Set();
+    pairs.forEach(([no,iv])=>{ const l=bySb.get(no); if(!l){ miss.push(no); return; } l.forEach(t=>{ if(seen.has(t.id)) return; seen.add(t.id); if(t.cur===iv) same.push(t); else if(t.cur) chg.push(Object.assign({iv, no}, t)); else fresh.push(Object.assign({iv, no}, t)); }); });
+    S.iv={fresh, chg};
+    el.innerHTML='<b>송장 '+pairs.length+'줄</b> · 새로 붙일 송장 <b>'+fresh.length+'건</b>'+(same.length?' · 이미 같은 송장 '+same.length+'건':'')+(miss.length?' · <span style="color:var(--no)">사이트에 없는 출고번호 '+miss.length+'건</span> ('+esc(miss.slice(0,5).join(', '))+(miss.length>5?' …':'')+')':'')
+      +(chg.length?'<div class="note" style="margin-top:8px"><b style="color:var(--no)">이미 다른 송장이 등록된 상품 '+chg.length+'건</b> — 운송장을 두 번 출력했으면 <b>중복 출고</b>일 수 있어요. 바꿀 것만 [교체]를 체크하세요. 체크 안 하면 원래 송장을 그대로 둡니다.'
+        +'<ul style="margin:6px 0 0;padding-left:0;list-style:none">'+chg.map((t,k)=>'<li style="margin:4px 0"><label class="ck"><input type="checkbox" data-ivc="'+k+'"> 교체</label> '+esc(t.channel)+' · '+esc(t.product)+' · 출고번호 '+esc(t.no)+' · 지금 <b>'+esc(t.cur)+'</b> → 새 <b>'+esc(t.iv)+'</b></li>').join('')+'</ul></div>':'');
+    $('#ivApply').disabled=!(fresh.length||chg.length);
   }catch(err){ el.textContent='읽지 못했습니다: '+(err.message||err); }
 });
 $('#ivApply').addEventListener('click', async () => {
-  const set=S.iv||[]; if(!set.length||!S.db) return;
+  const d=S.iv; if(!d||!S.db) return;
+  const pick=d.chg.filter((t,k)=>{ const c=document.querySelector('[data-ivc="'+k+'"]'); return c && c.checked; }), todo=d.fresh.concat(pick);
+  if(!todo.length){ toast('저장할 송장이 없습니다. 바꿀 것은 [교체]를 체크하세요.'); return; }
   $('#ivApply').disabled=true; const now=Date.now(), days=new Map();
   try{
-    await pool(set,4,([id,iv])=>w(()=>S.db.doc('items/'+id).update({invoice:iv, invoiceAt:now})));
-    set.forEach(([id,iv])=>{ const it=S.items.get(id); if(it&&it.shipped&&it.shipDay){ if(!days.has(it.shipDay)) days.set(it.shipDay,[]); days.get(it.shipDay).push([id,iv]); } });
-    for(const [day,l] of days){ const ref=S.db.doc('shipped/'+day), snap=await ref.get(); if(!snap.exists) continue; const rows=Object.assign({}, snap.data().rows); l.forEach(([id,iv])=>{ if(rows[id]) rows[id]=Object.assign({}, rows[id], {invoice:iv}); }); await w(()=>ref.set({month:snap.data().month, rows})); }
-    toast(set.length+'건에 송장번호를 저장했습니다.'); S.iv=null; $('#ivFile').value=''; $('#ivDraft').textContent='저장했습니다. [기록 → 출고완료]와 주문 목록에서 송장번호를 볼 수 있습니다.';
+    await pool(todo.filter(t=>S.items.has(t.id)),4,t=>w(()=>S.db.doc('items/'+t.id).update({invoice:t.iv, invoiceAt:now})));
+    todo.forEach(t=>{ if(t.day){ if(!days.has(t.day)) days.set(t.day,[]); days.get(t.day).push(t); } });
+    for(const [day,l] of days){ const ref=S.db.doc('shipped/'+day), snap=await ref.get(); if(!snap.exists) continue; const rows=Object.assign({}, snap.data().rows); l.forEach(t=>{ if(rows[t.id]) rows[t.id]=Object.assign({}, rows[t.id], {invoice:t.iv}); }); await w(()=>ref.set({month:snap.data().month, rows})); }
+    toast(todo.length+'건에 송장번호를 저장했습니다.'+(d.chg.length-pick.length?' (교체 안 한 '+(d.chg.length-pick.length)+'건은 원래 송장 유지)':'')); S.iv=null; $('#ivFile').value=''; $('#ivDraft').textContent='저장했습니다. [기록 → 출고완료]에서 송장번호와 미등록 건을 볼 수 있습니다.';
   }catch(e){ toast('송장번호를 저장하지 못했습니다. 다시 눌러 주세요.'); $('#ivApply').disabled=false; }
 });
 async function download(kind, name){
@@ -4177,7 +4206,10 @@ async function download(kind, name){
   if(!list.length){ toast('대상이 없습니다.'); return; }
   if(!window.XLSX||!S.dl){ toast('이 화면에서는 파일 저장을 쓸 수 없습니다. PC 브라우저에서 열어 주세요.'); return; }
   if(kind==='O'){
-    const aoa=[WB_HEAD].concat(list.map(wbRow));
+    const had=list.filter(it=>it.invoice), out=list.filter(it=>!it.invoice);
+    if(had.length) toast('이미 송장이 등록된 '+had.length+'건은 중복 출력을 막으려고 뺐습니다. 다시 뽑으려면 그 주문의 송장번호를 먼저 지우세요.');
+    if(!out.length) return false;
+    const aoa=[WB_HEAD].concat(out.map(wbRow));
     try{ return await saveXlsx(aoa, '운송장', name+'_'+today()+'.xlsx'); }catch(e){ toast('파일을 저장하지 못했습니다.'); return false; }
   }
   const objs=list.map(it=>{ const o=S.orders.get(it.id), row={};
