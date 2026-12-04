@@ -3758,7 +3758,7 @@ async function ship(ids){
   const day=today(), ref=S.db.doc('shipped/'+day), now=Date.now();
   try{
     const snap=await ref.get(); const rows=Object.assign({}, snap.exists ? snap.data().rows : {});
-    ids.forEach(id=>{ const it=S.items.get(id); rows[id]={channel:it.channel, product:it.product, option:it.option||'', qty:it.qty, amount:amountOf(id,it), orderNo:String(ord(id,'orderNo')||''), sbNo:sbNoOf(id), invoice:it.invoice||'', arrived:it.arrived||'', mcode:mcodeOf(id), at:now, ex:!!it.ex, shelf:takenShelf(it), shelfBy:it.pickBy||'', checkedBy:it.checkedBy||''}; });
+    ids.forEach(id=>{ const it=S.items.get(id); rows[id]={channel:it.channel, product:it.product, option:it.option||'', qty:it.qty, amount:amountOf(id,it), orderNo:String(ord(id,'orderNo')||''), sbNo:sbNoOf(id), invoice:it.invoice||'', arrived:it.arrived||'', maker:makerOf(it), at:now, ex:!!it.ex, shelf:takenShelf(it), shelfBy:it.pickBy||'', checkedBy:it.checkedBy||''}; });
     await w(()=>ref.set({month:day.slice(0,7), rows}));
     await pool(ids,4,id=>w(()=>S.db.doc('items/'+id).update({shipped:true, shippedAt:now, shipDay:day})));
     toast(ids.length+'건을 출고완료 처리했습니다.');
@@ -3826,7 +3826,7 @@ async function sbIvFile(d){
   try{ if(await saveXlsx(aoa, '송장', '사방넷송장_'+d.replace(/-/g,'')+'.xlsx')) toast((aoa.length-1)+'건 받았습니다.'+(noIv?' · 송장 미등록 '+noIv+'건은 빠졌어요':'')+(noNo?' · 사방넷 주문번호를 모르는 '+noNo+'건은 빠졌어요':'')); }catch(e){ toast('파일을 저장하지 못했습니다.'); }
 }
 $('#mDays').addEventListener('click', e => {
-  const sh=e.target.closest('[data-dshelf]'); if(sh){ const d=sh.dataset.dshelf; const rows=S.ship.filter(r=>r.day===d && !r.ex).map(r=>{ const it=S.items.get(r.id); return {id:r.id, mcode:r.mcode||'', shelf:shipShelf(r,it), product:r.product, option:r.option, grc:codeOf(r), qty:r.qty, channel:r.channel, orderNo:r.orderNo, checkedBy:r.checkedBy||(it&&it.checkedBy)||'', shelfBy:r.shelfBy||(it&&it.pickBy)||'', day:r.day}; }); dlShelf(rows, '매대별_뺀상품_'+d); return; }
+  const sh=e.target.closest('[data-dshelf]'); if(sh){ const d=sh.dataset.dshelf; const rows=S.ship.filter(r=>r.day===d && !r.ex).map(r=>{ const it=S.items.get(r.id); return {id:r.id, maker:r.maker||'', shelf:shipShelf(r,it), product:r.product, option:r.option, grc:codeOf(r), qty:r.qty, channel:r.channel, orderNo:r.orderNo, checkedBy:r.checkedBy||(it&&it.checkedBy)||'', shelfBy:r.shelfBy||(it&&it.pickBy)||'', day:r.day}; }); dlShelf(rows, '매대별_뺀상품_'+d); return; }
   const sb=e.target.closest('[data-dsb]'); if(sb) sbIvFile(sb.dataset.dsb);
 });
 $('#mIv').addEventListener('click', e => { if(e.target.id==='mNoIv'){ S.mNoIv=!S.mNoIv; renderMonth(); } });
@@ -3859,8 +3859,7 @@ const inName = a => (a==='rt'?'RT':'리오더')+' 입고분';
 /* 출고완료 기록의 매대: 리오더 입고분이면(기록 또는 주문에 표시) 예전에 매대로 적혔어도 매대 아님으로 */
 const shipShelf=(r,it)=> roIn(r) ? inName(r.arrived)+' (매대 아님)' : (it && roIn(it)) ? inName(it.arrived)+' (매대 아님)' : (r.shelf||(it?takenShelf(Object.assign({id:r.id},it)):'기록 없음'));
 function takenShelf(it){ if(roIn(it)) return inName(it.arrived)+' (매대 아님)'; if(it.pickShelf) return it.pickShelf; const l=shelfOf(it); return l.length===1 ? l[0] : l.length ? '미선택 ('+l.join(' / ')+')' : '매대 정보 없음'; }
-/* 마켓코드 = 쇼핑몰 상품코드(사방넷 '상품코드(쇼핑몰)', 더현대하이 '상품'), Maker코드 = 매대 찾을 때 쓰는 코드 */
-function mcodeOf(id){ const o=S.orders.get(id); if(!o) return ''; const H=o.header.map(h=>String(h||'').replace(/\s/g,'')); let i=H.findIndex(h=>h.startsWith('상품코드(쇼핑몰)')); if(i<0) i=H.indexOf('상품'); if(i<0) i=H.indexOf('상품코드'); return i>=0 ? String(o.raw[i]||'').trim() : ''; }
+/* Maker코드 = 매대 찾을 때 쓰는 코드 (재고실사·창고 재고 파일) */
 function makerOf(it){ const sh=S.shelf||{m:{},b:{}}, upc=upcOf(it); if(upc && sh.m[upc]) return upc; const b=sh.b[codeOf(it)]; return b ? b.split(',').filter(Boolean).join(', ') : ''; }
 async function dlShelf(rows, fname){
   if(!adminOk()) return;
@@ -3868,9 +3867,9 @@ async function dlShelf(rows, fname){
   if(!window.XLSX||!S.dl){ toast('이 화면에서는 파일 저장을 쓸 수 없습니다. PC 브라우저에서 열어 주세요.'); return; }
   const rk=x=>/^(리오더|RT) 입고분/.test(x)?3:/^매대 정보 없음|^기록 없음/.test(x)?2:/^미선택/.test(x)?1:0;
   rows.sort((a,b)=>rk(a.shelf)-rk(b.shelf) || String(a.shelf).localeCompare(String(b.shelf),'ko',{numeric:true}) || String(a.product).localeCompare(String(b.product),'ko'));
-  rows.forEach(r=>{ r.mcode=r.mcode||(r.id?mcodeOf(r.id):''); r.maker=makerOf(r); });
-  const detail=rows.map(r=>({'매대':r.shelf,'상품명':r.product,'옵션':r.option||'','GRC':r.grc||'','마켓코드':r.mcode||'','Maker코드':r.maker||'','수량':Number(r.qty)||0,'채널':r.channel,'주문번호':r.orderNo||'','확인한 직원':r.checkedBy||'','매대 고른 직원':r.shelfBy||'','날짜':r.day||''}));
-  const sum=new Map(); rows.forEach(r=>{ const k=r.shelf+'\u0000'+r.product+'\u0000'+(r.option||''); const x=sum.get(k)||{'매대':r.shelf,'상품명':r.product,'옵션':r.option||'','GRC':r.grc||'','마켓코드':r.mcode||'','Maker코드':r.maker||'','수량 합계':0}; if(!x['마켓코드']&&r.mcode) x['마켓코드']=r.mcode; x['수량 합계']+=Number(r.qty)||0; sum.set(k,x); });
+  rows.forEach(r=>{ r.maker=r.maker||makerOf(r); });
+  const detail=rows.map(r=>({'매대':r.shelf,'상품명':r.product,'옵션':r.option||'','GRC':r.grc||'','Maker코드':r.maker||'','수량':Number(r.qty)||0,'채널':r.channel,'주문번호':r.orderNo||'','확인한 직원':r.checkedBy||'','매대 고른 직원':r.shelfBy||'','날짜':r.day||''}));
+  const sum=new Map(); rows.forEach(r=>{ const k=r.shelf+'\u0000'+r.product+'\u0000'+(r.option||''); const x=sum.get(k)||{'매대':r.shelf,'상품명':r.product,'옵션':r.option||'','GRC':r.grc||'','Maker코드':r.maker||'','수량 합계':0}; if(!x['Maker코드']&&r.maker) x['Maker코드']=r.maker; x['수량 합계']+=Number(r.qty)||0; sum.set(k,x); });
   const wb=XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet([...sum.values()]), '매대별 합계');
   XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(detail), '주문별 상세');
@@ -3881,7 +3880,7 @@ $('#dlShelfToday').addEventListener('click', () => {
   dlShelf(rows, '매대별_뺀상품_'+d);
 });
 $('#dlShelfMonth').addEventListener('click', () => {
-  const rows=S.ship.filter(r=>!r.ex).map(r=>{ const it=S.items.get(r.id); return {id:r.id, mcode:r.mcode||'', shelf:shipShelf(r,it), product:r.product, option:r.option, grc:codeOf(r), qty:r.qty, channel:r.channel, orderNo:r.orderNo, checkedBy:r.checkedBy||(it&&it.checkedBy)||'', shelfBy:r.shelfBy||(it&&it.pickBy)||'', day:r.day}; });
+  const rows=S.ship.filter(r=>!r.ex).map(r=>{ const it=S.items.get(r.id); return {id:r.id, maker:r.maker||'', shelf:shipShelf(r,it), product:r.product, option:r.option, grc:codeOf(r), qty:r.qty, channel:r.channel, orderNo:r.orderNo, checkedBy:r.checkedBy||(it&&it.checkedBy)||'', shelfBy:r.shelfBy||(it&&it.pickBy)||'', day:r.day}; });
   dlShelf(rows, '매대별_뺀상품_'+S.month);
 });
 /* ---------- 매출 관리: 출고완료 기록(shipped)을 달·채널·날짜별로 합산, EPMA 펀칭 여부는 sales/<월> 에 저장 ---------- */
