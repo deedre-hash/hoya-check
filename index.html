@@ -3758,7 +3758,7 @@ async function ship(ids){
   const day=today(), ref=S.db.doc('shipped/'+day), now=Date.now();
   try{
     const snap=await ref.get(); const rows=Object.assign({}, snap.exists ? snap.data().rows : {});
-    ids.forEach(id=>{ const it=S.items.get(id); rows[id]={channel:it.channel, product:it.product, option:it.option||'', qty:it.qty, amount:amountOf(id,it), orderNo:String(ord(id,'orderNo')||''), sbNo:sbNoOf(id), invoice:it.invoice||'', at:now, ex:!!it.ex, shelf:takenShelf(it), shelfBy:it.pickBy||'', checkedBy:it.checkedBy||''}; });
+    ids.forEach(id=>{ const it=S.items.get(id); rows[id]={channel:it.channel, product:it.product, option:it.option||'', qty:it.qty, amount:amountOf(id,it), orderNo:String(ord(id,'orderNo')||''), sbNo:sbNoOf(id), invoice:it.invoice||'', arrived:it.arrived||'', at:now, ex:!!it.ex, shelf:takenShelf(it), shelfBy:it.pickBy||'', checkedBy:it.checkedBy||''}; });
     await w(()=>ref.set({month:day.slice(0,7), rows}));
     await pool(ids,4,id=>w(()=>S.db.doc('items/'+id).update({shipped:true, shippedAt:now, shipDay:day})));
     toast(ids.length+'건을 출고완료 처리했습니다.');
@@ -3826,7 +3826,7 @@ async function sbIvFile(d){
   try{ if(await saveXlsx(aoa, '송장', '사방넷송장_'+d.replace(/-/g,'')+'.xlsx')) toast((aoa.length-1)+'건 받았습니다.'+(noIv?' · 송장 미등록 '+noIv+'건은 빠졌어요':'')+(noNo?' · 사방넷 주문번호를 모르는 '+noNo+'건은 빠졌어요':'')); }catch(e){ toast('파일을 저장하지 못했습니다.'); }
 }
 $('#mDays').addEventListener('click', e => {
-  const sh=e.target.closest('[data-dshelf]'); if(sh){ const d=sh.dataset.dshelf; const rows=S.ship.filter(r=>r.day===d && !r.ex).map(r=>{ const it=S.items.get(r.id); return {shelf:r.shelf||(it?takenShelf(Object.assign({id:r.id},it)):'기록 없음'), product:r.product, option:r.option, grc:codeOf(r), qty:r.qty, channel:r.channel, orderNo:r.orderNo, checkedBy:r.checkedBy||(it&&it.checkedBy)||'', shelfBy:r.shelfBy||(it&&it.pickBy)||'', day:r.day}; }); dlShelf(rows, '매대별_뺀상품_'+d); return; }
+  const sh=e.target.closest('[data-dshelf]'); if(sh){ const d=sh.dataset.dshelf; const rows=S.ship.filter(r=>r.day===d && !r.ex).map(r=>{ const it=S.items.get(r.id); return {shelf:shipShelf(r,it), product:r.product, option:r.option, grc:codeOf(r), qty:r.qty, channel:r.channel, orderNo:r.orderNo, checkedBy:r.checkedBy||(it&&it.checkedBy)||'', shelfBy:r.shelfBy||(it&&it.pickBy)||'', day:r.day}; }); dlShelf(rows, '매대별_뺀상품_'+d); return; }
   const sb=e.target.closest('[data-dsb]'); if(sb) sbIvFile(sb.dataset.dsb);
 });
 $('#mIv').addEventListener('click', e => { if(e.target.id==='mNoIv'){ S.mNoIv=!S.mNoIv; renderMonth(); } });
@@ -3855,6 +3855,8 @@ $('#dlMonth').addEventListener('click', async () => {
 /* ---------- 매대별로 어디서 무엇을 뺐는지 엑셀 ---------- */
 /* 리오더로 들어온 상품은 매대에서 빼지 않고 리오더 입고분으로 먼저 출고 */
 const roIn = it => it.arrived==='reorder';
+/* 출고완료 기록의 매대: 리오더 입고분이면(기록 또는 주문에 표시) 예전에 매대로 적혔어도 매대 아님으로 */
+const shipShelf=(r,it)=> (r.arrived==='reorder' || (it && it.arrived==='reorder')) ? '리오더 입고분 (매대 아님)' : (r.shelf||(it?takenShelf(Object.assign({id:r.id},it)):'기록 없음'));
 function takenShelf(it){ if(roIn(it)) return '리오더 입고분 (매대 아님)'; if(it.pickShelf) return it.pickShelf; const l=shelfOf(it); return l.length===1 ? l[0] : l.length ? '미선택 ('+l.join(' / ')+')' : '매대 정보 없음'; }
 async function dlShelf(rows, fname){
   if(!adminOk()) return;
@@ -3874,7 +3876,7 @@ $('#dlShelfToday').addEventListener('click', () => {
   dlShelf(rows, '매대별_뺀상품_'+d);
 });
 $('#dlShelfMonth').addEventListener('click', () => {
-  const rows=S.ship.filter(r=>!r.ex).map(r=>{ const it=S.items.get(r.id); return {shelf:r.shelf||(it?takenShelf(Object.assign({id:r.id},it)):'기록 없음'), product:r.product, option:r.option, grc:codeOf(r), qty:r.qty, channel:r.channel, orderNo:r.orderNo, checkedBy:r.checkedBy||(it&&it.checkedBy)||'', shelfBy:r.shelfBy||(it&&it.pickBy)||'', day:r.day}; });
+  const rows=S.ship.filter(r=>!r.ex).map(r=>{ const it=S.items.get(r.id); return {shelf:shipShelf(r,it), product:r.product, option:r.option, grc:codeOf(r), qty:r.qty, channel:r.channel, orderNo:r.orderNo, checkedBy:r.checkedBy||(it&&it.checkedBy)||'', shelfBy:r.shelfBy||(it&&it.pickBy)||'', day:r.day}; });
   dlShelf(rows, '매대별_뺀상품_'+S.month);
 });
 /* ---------- 매출 관리: 출고완료 기록(shipped)을 달·채널·날짜별로 합산, EPMA 펀칭 여부는 sales/<월> 에 저장 ---------- */
