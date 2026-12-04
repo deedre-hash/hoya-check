@@ -3511,7 +3511,7 @@ $('#admin').addEventListener('click', async e => {
   if(e.target.id==='copyHy'){ const t=sorted().filter(it=>view(it)==='O'&&isHy(it)&&!it.hyDone).map(it=>ord(it.id,'orderNo')).filter(Boolean).join('\n');
     navigator.clipboard.writeText(t).then(()=>toast('주문번호를 복사했습니다. 더현대하이 홈페이지 검색칸에 붙여넣으세요.'), ()=>{ const ta=document.createElement('textarea'); ta.value=t; ta.rows=6; ta.style.width='100%'; $('#aTabNote').appendChild(ta); ta.select(); toast('자동 복사가 막혀 있어요. 아래 칸을 길게 눌러 복사하세요.'); }); return; }
   const mo=e.target.closest('[data-more]'); if(mo){ S.moreId=mo.dataset.more; renderAdmin(); return; }
-  const bk=e.target.closest('[data-bulk]'); if(bk){ if(bk.dataset.bulk==='clear'){ S.sel.clear(); renderAdmin(); return; } if(['O','X','soldout'].includes(bk.dataset.bulk) && !arm(bk,'한 번 더 누르면 '+S.sel.size+'건 처리')) return; return runBulk(bk.dataset.bulk); }
+  const bk=e.target.closest('[data-bulk]'); if(bk){ if(bk.dataset.bulk==='clear'){ S.sel.clear(); renderAdmin(); return; } if(['O','X','soldout','hyDone','hyUndo'].includes(bk.dataset.bulk) && !arm(bk,'한 번 더 누르면 '+S.sel.size+'건 처리')) return; return runBulk(bk.dataset.bulk); }
   const ct=e.target.closest('[data-contact]'); if(ct){ act.contact(ct.closest('[data-id]').dataset.id, ct.dataset.contact); return; }
   const wd=e.target.closest('[data-wday]'); if(wd){ S.wday=wd.dataset.wday; renderAdmin(); return; }
   if(e.target.id==='arriveDay'){ if(!arm(e.target,'한 번 더 누르면 입고 처리')) return; const ids=sorted().filter(it=>waiting(it)&&dKey(it)===S.wday).map(it=>it.id); await pool(ids,3,id=>act.arrive(id)); toast(ids.length+'건을 매장 지연건 탭에 다시 보냈습니다.'); return; }
@@ -3985,7 +3985,7 @@ function renderBulk(rows){
   const h = n ? '<div class="bulk"><b>'+n+'건 선택</b>'+
     '<div class="row"><label class="hint" style="display:flex;gap:6px;align-items:center">입고 예정일 <input type="date" id="bEta" value="'+esc(S.bEta)+'"></label><button class="sm pri" data-bulk="eta">날짜 적용</button></div>'+
     '<div class="row"><button class="sm" data-bulk="reorder">리오더로</button><button class="sm" data-bulk="hold">확인 필요로</button><button class="sm bx" data-bulk="soldout">품절취소 연락</button></div>'+
-    '<div class="row"><button class="sm bo" data-bulk="O">O</button><button class="sm bx" data-bulk="X">X</button><button class="sm" data-bulk="clear">선택 해제</button></div></div>'
+    (S.atab==='hy'?'<div class="row"><button class="sm pri" data-bulk="hyDone">홈페이지 처리함</button><button class="sm" data-bulk="hyUndo">홈페이지 처리 취소</button></div>':'')+'<div class="row"><button class="sm bo" data-bulk="O">O</button><button class="sm bx" data-bulk="X">X</button><button class="sm" data-bulk="clear">선택 해제</button></div></div>'
     : (rows.length ? '<div class="hint" style="margin:0 0 6px">왼쪽 칸을 체크하면 여러 건을 한 번에 처리할 수 있습니다. 맨 위 칸을 체크하면 이 탭 전체가 선택됩니다.</div>' : '');
   if(el.dataset.h!==h){ el.dataset.h=h; el.innerHTML=h; }
 }
@@ -3996,6 +3996,7 @@ async function runBulk(k){
   else if(k==='reorder'||k==='hold'||k==='soldout'){ pick=its.filter(it=>view(it)==='X'); fn=id=>act.plan(id,k); label=(k==='reorder'?'리오더로':k==='hold'?'확인 필요로':'품절취소 연락으로')+' 정했습니다'; if(!pick.length){ toast('X(재고 없음) 건만 정할 수 있습니다.'); return; } }
   else if(k==='notified'){ pick=its.filter(it=>view(it)==='X'); fn=id=>act.notified(id); label='고객 지연 안내함으로 표시했습니다'; }
   else if(k==='O'||k==='X'){ pick=its.filter(it=>['pending','unconf'].includes(view(it)) || canOX(it)); fn=id=>{ const it=S.items.get(id); return canOX(Object.assign({id},it)) ? (k==='O'?act.wO(id):act.wX(id)) : act.decide(id,k,true); }; label=k+'로 처리했습니다'; if(!pick.length){ toast('O/X를 누를 수 있는 건이 없습니다.'); return; } }
+  else if(k==='hyDone'||k==='hyUndo'){ const on=k==='hyDone'; pick=its.filter(it=>view(it)==='O' && isHy(it) && !!it.hyDone!==on); fn=id=>act[k](id); label=on?'홈페이지 처리함으로 표시했습니다':'홈페이지 처리 전으로 되돌렸습니다'; if(!pick.length){ toast(on?'홈페이지 처리 전인 더현대하이 출고가능 건이 없습니다.':'홈페이지 처리함인 건이 없습니다.'); return; } }
   if(!pick.length||!fn){ return; }
   toast(pick.length+'건 처리 중…');
   await pool(pick.map(it=>it.id),4,fn);
