@@ -398,6 +398,8 @@ body{padding-bottom:calc(80px + env(safe-area-inset-bottom,0px))}
           <div class="stats" id="mStats" style="margin-bottom:10px"></div>
           <div class="hint" id="mHint"></div>
           <div class="tw" style="margin-bottom:12px"><table id="mChan" style="min-width:0"></table></div>
+          <h3 style="margin:4px 0 6px;font-size:15px">일별 출고 · 매출</h3>
+          <div class="tw" style="margin-bottom:12px"><table id="mDays" style="min-width:0"></table></div>
           <div id="mIv" class="row" style="margin:0 0 8px;align-items:center"></div>
           <div class="tw"><table id="mTable" class="rt"></table></div>
         </div>
@@ -3787,6 +3789,8 @@ function renderMonth(){
   $('#mHint').textContent = zero ? '금액을 읽지 못한 '+zero+'건은 0원으로 계산했습니다. 엑셀에 결제금액(또는 판매가) 열이 있는지 확인해 주세요.' : '';
   const chans=[...new Set(CH.concat(a.map(r=>r.channel)))];
   $('#mChan').innerHTML='<thead><tr><th>채널</th><th>건수</th><th>수량</th><th>금액</th></tr></thead><tbody>'+chans.map(c=>{ const l=a.filter(r=>r.channel===c); return '<tr><td>'+esc(c)+'</td><td class="num">'+l.length+'</td><td class="num">'+sum(l,'qty')+'</td><td class="num"><b>'+won(sum(l,'amount'))+'</b></td></tr>'; }).join('')+'</tbody>';
+  const days=[...new Set(a.map(r=>r.day))].sort().reverse();
+  $('#mDays').innerHTML='<thead><tr><th>날짜</th><th>건수</th><th>수량</th><th>매출</th><th>받기</th></tr></thead><tbody>'+(days.length?days.map(d=>{ const l=a.filter(r=>r.day===d); return '<tr><td>'+esc(dLabel(d))+'</td><td class="num">'+l.length+'</td><td class="num">'+sum(l,'qty')+'</td><td class="num"><b>'+won(sum(l,'amount'))+'</b></td><td><div class="row"><button class="sm" data-dshelf="'+esc(d)+'">매대별 엑셀</button><button class="sm" data-dsb="'+esc(d)+'">사방넷 송장 파일</button></div></td></tr>'; }).join(''):'<tr><td colspan="5"><div class="empty">이 달 출고완료가 없습니다.</div></td></tr>')+'</tbody>';
   const ivOf=r=>r.invoice||(S.items.get(r.id)||{}).invoice||'', needIv=r=>r.channel!=='더현대하이' && !r.ex && !ivOf(r), noIv=a.filter(needIv).length;
   $('#mIv').innerHTML=(noIv?'<span class="chip no">송장 미등록 '+noIv+'건</span><span class="hint">더현대하이 제외. 송장번호 파일을 올리거나 [입력]을 누르세요.</span>':'<span class="chip ok">송장 모두 등록됨</span><span class="hint">더현대하이 제외</span>')+((noIv||S.mNoIv)?' <button class="sm'+(S.mNoIv?' pri':'')+'" id="mNoIv">'+(S.mNoIv?'전체 보기':'미등록만 보기')+'</button>':'');
   if(S.mNoIv){ for(let i=a.length-1;i>=0;i--) if(!needIv(a[i])) a.splice(i,1); }
@@ -3806,19 +3810,24 @@ function renderMonth(){
       :'<tr><td colspan="8" class="full"><div class="empty">이 달에 출고완료 처리한 주문이 없습니다. [주문 관리] 탭에서 [출고완료]를 누르면 여기에 모입니다.</div></td></tr>')+'</tbody>';
 }
 /* 사방넷 송장 송신용: 오늘 출고완료(더현대하이 제외) · A열 사방넷 주문번호 · B열 송장번호 */
-$('#dlSbIv').addEventListener('click', async () => {
+$('#dlSbIv').addEventListener('click', () => sbIvFile(today()));
+async function sbIvFile(d){
   if(!adminOk()) return;
   if(!window.XLSX||!S.dl){ toast('이 화면에서는 파일 저장을 쓸 수 없습니다. PC 브라우저에서 열어 주세요.'); return; }
-  const d=today(); let rows={};
+  let rows={};
   try{ const snap=await S.db.doc('shipped/'+d).get(); if(snap.exists) rows=snap.data().rows||{}; }catch(e){ toast('오늘 출고완료 기록을 읽지 못했습니다.'); return; }
   const list=Object.keys(rows).map(id=>Object.assign({id}, rows[id])).filter(r=>r.channel!=='더현대하이' && !r.ex);
-  if(!list.length){ toast('오늘 출고완료한 사방넷 주문이 없습니다.'); return; }
+  if(!list.length){ toast(dLabel(d)+' 출고완료한 사방넷 주문이 없습니다.'); return; }
   const iv=r=>r.invoice||(S.items.get(r.id)||{}).invoice||'', no=r=>r.sbNo||sbNoOf(r.id)||'';
   const ok=list.filter(r=>iv(r)&&no(r)), noIv=list.filter(r=>!iv(r)).length, noNo=list.filter(r=>iv(r)&&!no(r)).length;
-  if(!ok.length){ toast('송장번호가 등록된 오늘 출고완료 건이 없습니다. 먼저 송장번호 파일을 올려 주세요.'); return; }
+  if(!ok.length){ toast('송장번호가 등록된 '+dLabel(d)+' 출고완료 건이 없습니다. 먼저 송장번호 파일을 올려 주세요.'); return; }
   const seen=new Set(), aoa=[['주문번호(사방넷)','송장번호']];
   ok.forEach(r=>{ const k=no(r)+'|'+iv(r); if(seen.has(k)) return; seen.add(k); aoa.push([String(no(r)), String(iv(r))]); });
   try{ if(await saveXlsx(aoa, '송장', '사방넷송장_'+d.replace(/-/g,'')+'.xlsx')) toast((aoa.length-1)+'건 받았습니다.'+(noIv?' · 송장 미등록 '+noIv+'건은 빠졌어요':'')+(noNo?' · 사방넷 주문번호를 모르는 '+noNo+'건은 빠졌어요':'')); }catch(e){ toast('파일을 저장하지 못했습니다.'); }
+}
+$('#mDays').addEventListener('click', e => {
+  const sh=e.target.closest('[data-dshelf]'); if(sh){ const d=sh.dataset.dshelf; const rows=S.ship.filter(r=>r.day===d && !r.ex).map(r=>{ const it=S.items.get(r.id); return {shelf:r.shelf||(it?takenShelf(Object.assign({id:r.id},it)):'기록 없음'), product:r.product, option:r.option, grc:codeOf(r), qty:r.qty, channel:r.channel, orderNo:r.orderNo, checkedBy:r.checkedBy||(it&&it.checkedBy)||'', shelfBy:r.shelfBy||(it&&it.pickBy)||'', day:r.day}; }); dlShelf(rows, '매대별_뺀상품_'+d); return; }
+  const sb=e.target.closest('[data-dsb]'); if(sb) sbIvFile(sb.dataset.dsb);
 });
 $('#mIv').addEventListener('click', e => { if(e.target.id==='mNoIv'){ S.mNoIv=!S.mNoIv; renderMonth(); } });
 document.addEventListener('input', e => { if(e.target.matches && e.target.matches('[data-ivin]')) S.ivDraft=e.target.value; });
