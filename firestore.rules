@@ -1,0 +1,38 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() { return request.auth != null; }
+    function isAdmin() {
+      return signedIn() && request.auth.token.email_verified == true
+        && request.auth.token.email in ['wldus092100@gmail.com'];
+    }
+    // 자료 옮기기용 임시 권한: 2026-12-06 0시(한국)에 자동으로 끝남
+    function migrating() {
+      return signedIn() && request.auth.uid == 'iVuZajF7u9MprMBwGBjzyUNnr9r1'
+        && request.time < timestamp.date(2026, 12, 5) + duration.value(15, 'h');
+    }
+
+    // 매장 직원(로그인 없이)도 보고 체크하는 것
+    match /items/{id} {
+      allow read, update: if signedIn();
+      allow create, delete: if isAdmin() || migrating();
+    }
+    match /images/{id} {
+      allow read, write: if signedIn();
+    }
+    match /config/{id} {
+      allow read: if signedIn();
+      allow write: if isAdmin() || migrating();
+    }
+    match /shelf/{id} {
+      allow read: if signedIn();
+      allow write: if isAdmin() || migrating();
+    }
+
+    // 고객 정보, 매출, 비밀번호: 관리자만
+    match /orders/{id} { allow read, write: if isAdmin() || migrating(); }
+    match /shipped/{id} { allow read, write: if isAdmin() || migrating(); }
+    match /sales/{id} { allow read, write: if isAdmin() || migrating(); }
+    match /secure/{id} { allow read, write: if isAdmin(); }
+  }
+}
