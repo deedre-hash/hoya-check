@@ -3452,7 +3452,7 @@ function renderAdmin(){
     for(let i=rows.length-1;i>=0;i--) if(!hit(rows[i])) rows.splice(i,1); }
   const hyTodo=by('hy').filter(it=>!it.hyDone);
   $('#aTabNote').innerHTML = S.atab==='hy' ? '<div class="note">더현대하이는 홈페이지에 로그인해서 아래 주문의 [출고가능]을 누르고 송장을 출력하세요. 처리한 주문은 [홈페이지 처리함]을 누르면 [출고완료]를 할 수 있습니다.'+(hyTodo.length?' <button class="sm" id="copyHy">미처리 주문번호 '+hyTodo.length+'개 복사</button>':'')+' <button class="sm pri" id="dlHyRaw">출고가능 원본 엑셀 받기 ('+by('hy').length+'건)</button>'+'</div>'
-    : S.atab==='X' ? (()=>{ const x=by('X'), c=k=>x.filter(it=>(it.xPlan||'')===k).length; return '<div class="hint">리오더 입고 대기 '+c('reorder')+' · RT 입고 대기 '+c('rt')+' · 품절취소 연락 '+c('soldout')+' · 아직 안 정함 '+c('')+'. [리오더 파일]·[RT 지시 파일]은 아직 받지 않은 건만 담고, 받은 뒤에는 [입고 대기] 탭으로 넘어가 입고일을 관리합니다. <button class="sm" id="againRo">오늘 리오더 파일 다시 받기</button> <button class="sm" id="againRt">오늘 RT 파일 다시 받기</button>'+(S.stock?' <button class="sm" id="allRo">본사창고 재고 있는 미정 건 모두 리오더로</button>':'')+'</div>'; })()
+    : S.atab==='X' ? (()=>{ const x=by('X'), c=k=>x.filter(it=>(it.xPlan||'')===k).length; return '<div class="hint">리오더 입고 대기 '+c('reorder')+' · RT 입고 대기 '+c('rt')+' · 품절취소 연락 '+c('soldout')+' · 아직 안 정함 '+c('')+'. [리오더 파일]·[RT 지시 파일]은 아직 받지 않은 건만 담고, 받은 뒤에는 [입고 대기] 탭으로 넘어가 입고일을 관리합니다. <button class="sm" id="againRo">오늘 리오더 파일 다시 받기</button> <button class="sm" id="againRt">오늘 RT 파일 다시 받기</button>'+(S.stock?' <button class="sm" id="allRo">본사창고 재고 있는 미정 건 모두 리오더로</button>':'')+(S.stock&&x.some(noHq)?' <button class="sm bx" id="allSo">본사창고 없는 미정 '+x.filter(noHq).length+'건 모두 품절취소 연락으로</button>':'')+'</div>'; })()
     : S.atab==='wait' ? (()=>{ const w0=by('wait'), cnt={}; w0.forEach(it=>{ const k=dKey(it); cnt[k]=(cnt[k]||0)+1; });
         const ks=Object.keys(cnt).sort(); const late=k=>k[0]==='1'&&k.slice(1)<today();
         const chips='<div class="row" style="margin-top:8px"><button class="sm '+(S.wday==='all'?'pri':'')+'" data-wday="all">전체 '+w0.length+'</button>'+ks.map(k=>'<button class="sm '+(S.wday===k?'pri':late(k)||k==='6'?'bx':'')+'" data-wday="'+k+'">'+esc(dName(k))+' '+cnt[k]+(late(k)?' · 지남':'')+'</button>').join('')+'</div>';
@@ -3524,6 +3524,7 @@ $('#admin').addEventListener('click', async e => {
   if(e.target.id==='dlDay') return dlDayList();
   if(e.target.id==='againRo') return dlReorderForm(true);
   if(e.target.id==='againRt') return dlRtFile(true);
+  if(e.target.id==='allSo'){ if(!arm(e.target,'한 번 더 누르면 모두 품절취소 연락으로')) return; const ids=sorted().filter(noHq).map(it=>it.id); await pool(ids,3,id=>act.plan(id,'soldout')); toast(ids.length+'건을 품절취소 연락으로 정했습니다.'); return; }
   if(e.target.id==='allRo'){ if(!arm(e.target,'한 번 더 누르면 모두 리오더로')) return; const ids=sorted().filter(it=>view(it)==='X'&&!it.xPlan&&(stockFor(it)||{}).hq>0).map(it=>it.id); await pool(ids,3,id=>act.plan(id,'reorder')); toast(ids.length+'건을 리오더로 정했습니다.'); return; }
   if(e.target.id==='arriveDue'){ if(!arm(e.target,'한 번 더 누르면 입고 처리')) return; const ids=sorted().filter(it=>waiting(it)&&it.eta&&it.eta<=today()).map(it=>it.id); await pool(ids,3,id=>act.arrive(id)); toast(ids.length+'건을 매장에 다시 보냈습니다.'); return; }
   const pl=e.target.closest('[data-plan]'); if(pl){ const id=pl.closest('[data-id]').dataset.id; return act.plan(id, pl.dataset.plan, pl.dataset.from||''); }
@@ -3909,6 +3910,7 @@ async function saveShelfMap(prefix, map, extra){
   for(const id of S.shelf.ids) if(id.startsWith(prefix) && +id.slice(prefix.length)>=docs.length) await w(()=>S.db.doc('shelf/'+id).delete());
   if(extra) await w(()=>S.db.doc('shelf/meta-'+prefix).set(extra));
 }
+const noHq = it => view(it)==='X' && !it.xPlan && (()=>{ const s=stockFor(it); return !!(s && s.found && !s.hq); })();
 function stockFor(it){
   if(!S.stock) return null;
   const code=codeOf(it), upc=upcOf(it), byUpc=!!(upc && S.stock.maker[upc]);
@@ -4010,7 +4012,7 @@ function planCell(it){
   else if(!s.found) h+='<span class="hint">재고 파일에 '+esc(s.code||s.upc)+' 상품이 없습니다.</span>';
   else {
     h+='<span class="hint">'+(s.byUpc?'같은 바코드(옵션) 기준':'상품코드 '+esc(s.code)+' 기준')+(s.mine?' · 우리 매장 전산재고 '+s.mine+'개':'')+'</span>';
-    h+='<div class="row">'+(s.hq?'<span class="chip ok">본사창고 '+s.hq.toLocaleString('ko-KR')+'개 · 리오더 가능</span>':'<span class="chip no">본사창고 없음 · 리오더 불가</span>')+'</div>';
+    h+='<div class="row">'+(s.hq?'<span class="chip ok">본사창고 '+s.hq.toLocaleString('ko-KR')+'개 · 리오더 가능</span>':'<span class="chip no">본사창고 없음 · 품절취소 대상</span>')+'</div>';
     const top=s.stores.slice(0,6);
     if(top.length) h+='<div class="row">'+top.map(x=>'<button class="sm rt" data-plan="rt" data-from="'+esc(x.store)+'">'+esc(x.store)+' '+x.qty+'개'+(x.sizes.length?' ('+esc(x.sizes.slice(0,4).join(', '))+(x.sizes.length>4?'…':'')+')':'')+' · RT</button>').join('')+'</div>';
     else h+='<span class="hint">RT 매장(대전·스페이스원·판교·송도·더현대서울·천호)에 재고가 없습니다.</span>';
