@@ -3445,7 +3445,7 @@ function renderAdmin(){
     if(S.wday!=='all') for(let i=rows.length-1;i>=0;i--) if(dKey(rows[i])!==S.wday) rows.splice(i,1);
     rows.sort((a,b)=>dKey(a)<dKey(b)?-1:dKey(a)>dKey(b)?1:0); }
   const hyTodo=by('hy').filter(it=>!it.hyDone);
-  $('#aTabNote').innerHTML = S.atab==='hy' ? '<div class="note">더현대하이는 홈페이지에 로그인해서 아래 주문의 [출고가능]을 누르고 송장을 출력하세요. 처리한 주문은 [홈페이지 처리함]을 누르면 [출고완료]를 할 수 있습니다.'+(hyTodo.length?' <button class="sm" id="copyHy">미처리 주문번호 '+hyTodo.length+'개 복사</button>':'')+'</div>'
+  $('#aTabNote').innerHTML = S.atab==='hy' ? '<div class="note">더현대하이는 홈페이지에 로그인해서 아래 주문의 [출고가능]을 누르고 송장을 출력하세요. 처리한 주문은 [홈페이지 처리함]을 누르면 [출고완료]를 할 수 있습니다.'+(hyTodo.length?' <button class="sm" id="copyHy">미처리 주문번호 '+hyTodo.length+'개 복사</button>':'')+(by('hy').length?' <button class="sm pri" id="dlHyRaw">출고가능 원본 엑셀 받기 ('+by('hy').length+'건)</button>':'')+'</div>'
     : S.atab==='X' ? (()=>{ const x=by('X'), c=k=>x.filter(it=>(it.xPlan||'')===k).length; return '<div class="hint">리오더 입고 대기 '+c('reorder')+' · RT 입고 대기 '+c('rt')+' · 품절취소 연락 '+c('soldout')+' · 아직 안 정함 '+c('')+'. [리오더 파일]·[RT 지시 파일]은 아직 받지 않은 건만 담고, 받은 뒤에는 [입고 대기] 탭으로 넘어가 입고일을 관리합니다. <button class="sm" id="againRo">오늘 리오더 파일 다시 받기</button> <button class="sm" id="againRt">오늘 RT 파일 다시 받기</button>'+(S.stock?' <button class="sm" id="allRo">본사창고 재고 있는 미정 건 모두 리오더로</button>':'')+'</div>'; })()
     : S.atab==='wait' ? (()=>{ const w0=by('wait'), cnt={}; w0.forEach(it=>{ const k=dKey(it); cnt[k]=(cnt[k]||0)+1; });
         const ks=Object.keys(cnt).sort(); const late=k=>k[0]==='1'&&k.slice(1)<today();
@@ -3507,6 +3507,7 @@ $('#admin').addEventListener('click', async e => {
   const bg=e.target.closest('[data-big]'); if(bg){ const g=NAV.find(x=>x.k===bg.dataset.big); S.sub=g.subs[0][0]; ls.set('hp_sub',S.sub); S.sel.clear(); render(); scrollTo(0,0); return; }
   const sb=e.target.closest('[data-sub]'); if(sb){ S.sub=sb.dataset.sub; ls.set('hp_sub',S.sub); S.sel.clear(); render(); return; }
   if(e.target.id==='lockNow'){ relock(); return; }
+  if(e.target.id==='dlHyRaw'){ dlHyRaw(); return; }
   if(e.target.id==='copyHy'){ const t=sorted().filter(it=>view(it)==='O'&&isHy(it)&&!it.hyDone).map(it=>ord(it.id,'orderNo')).filter(Boolean).join('\n');
     navigator.clipboard.writeText(t).then(()=>toast('주문번호를 복사했습니다. 더현대하이 홈페이지 검색칸에 붙여넣으세요.'), ()=>{ const ta=document.createElement('textarea'); ta.value=t; ta.rows=6; ta.style.width='100%'; $('#aTabNote').appendChild(ta); ta.select(); toast('자동 복사가 막혀 있어요. 아래 칸을 길게 눌러 복사하세요.'); }); return; }
   const mo=e.target.closest('[data-more]'); if(mo){ S.moreId=mo.dataset.more; renderAdmin(); return; }
@@ -4053,6 +4054,22 @@ async function dlRtFile(again){
 }
 
 $('#dlRt').addEventListener('click', () => dlRtFile(false));
+/* 더현대하이 출고가능(O) 주문을 하이 원본 엑셀 모양 그대로 받기. 같은 합포장번호끼리 붙여서 */
+async function dlHyRaw(){
+  if(!adminOk()) return;
+  const list=sorted().filter(it=>view(it)==='O' && isHy(it) && S.orders.get(it.id));
+  if(!list.length){ toast('출고가능 더현대하이 주문이 없습니다.'); return; }
+  if(!window.XLSX||!S.dl){ toast('이 화면에서는 파일 저장을 쓸 수 없습니다. PC 브라우저에서 열어 주세요.'); return; }
+  const H=S.orders.get(list[0].id).header;
+  const cell=(it,h)=>{ const o=S.orders.get(it.id), i=o.header.indexOf(h); return i>=0 ? o.raw[i] : ''; };
+  const grp=it=>String(ord(it.id,'bundle')||'').trim() || 'o'+String(ord(it.id,'orderNo')||it.id);
+  const first=new Map(); list.forEach((it,i)=>{ const g=grp(it), k=String(ord(it.id,'orderNo')||''); if(!first.has(g)||k<first.get(g)) first.set(g,k); });
+  list.sort((a,b)=>{ const ga=grp(a), gb=grp(b); return first.get(ga)<first.get(gb)?-1:first.get(ga)>first.get(gb)?1:ga<gb?-1:ga>gb?1:String(ord(a.id,'orderNo')).localeCompare(String(ord(b.id,'orderNo'))); });
+  const ready=new Set(list.map(it=>it.id)), gs=new Set(list.map(grp));
+  const part=[...gs].filter(g=>g[0]!=='o' && sorted().some(it=>isHy(it) && !ready.has(it.id) && grp(it)===g && !['done','cancel'].includes(view(it))));
+  const aoa=[H].concat(list.map(it=>H.map(h=>cell(it,h))));
+  try{ if(await saveXlsx(aoa, '출고가능', '더현대하이_출고가능_'+today().replace(/-/g,'')+'.xlsx')) toast(list.length+'건 · 박스 '+gs.size+'개'+(part.length?' · 합포 중 일부만 준비된 묶음 '+part.length+'개 (같은 합포장번호 상품이 아직 안 나옴)':'')); }catch(e){ toast('파일을 저장하지 못했습니다.'); }
+}
 
 /* ---------- 엑셀 받기 / 정리 ---------- */
 async function download(kind, name){
