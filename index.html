@@ -73,6 +73,17 @@ ul.cards{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;g
 .pname{font-size:16px;font-weight:600;overflow-wrap:anywhere}
 .popt{color:var(--sub);font-size:14px;overflow-wrap:anywhere}
 .card.done .popt{color:inherit}
+.sck{display:inline-flex;align-items:center;justify-content:center;min-width:32px;min-height:28px;margin-right:2px}
+.sck input{width:22px;height:22px;accent-color:var(--accent)}
+.sbulk{position:sticky;top:52px;z-index:4;display:flex;flex-wrap:wrap;align-items:center;gap:8px;background:var(--panel);border:2px solid var(--accent);border-radius:12px;padding:8px 10px;margin:0 0 8px}
+.sbulk.off{position:static;border:1px dashed var(--line)}
+.sbtns{display:flex;gap:8px;width:100%}
+.sbtns .so,.sbtns .sx{flex:1}
+.sall{margin-left:auto;display:inline-flex;align-items:center;gap:6px;font-weight:700;font-size:14px;cursor:pointer}
+.sall input{width:22px;height:22px;accent-color:var(--accent)}
+.sbulk .so,.sbulk .sx{min-height:40px;padding:0 16px;border-radius:10px;font-weight:700;border:1.5px solid}
+.sbulk .so{background:var(--ok-soft);color:var(--ok);border-color:var(--ok)}
+.sbulk .sx{background:var(--no-soft,#fde8e8);color:var(--no);border-color:var(--no)}
 .cgrid{display:grid;grid-template-columns:76px minmax(0,1fr) auto;gap:12px;align-items:start}
 .cinfo{display:flex;flex-direction:column;gap:6px;min-width:0}
 .acts{display:flex;flex-direction:column;gap:8px}
@@ -3396,6 +3407,7 @@ function renderStaff(){
   const sKey=it=>HYT ? (isLate(it)?'B'+dKey(it):'A') : dKey(it);
   const hyAll=HYT?all.filter(it=>chOf(it)===S.tab):[], hyN=hyAll.filter(it=>!isLate(it)&&view(it)==='pending').length, hyL=hyAll.filter(it=>isLate(it)&&(view(it)==='pending'||(canOX(it)&&!missedToday(it)))).length;
   const fl=all.filter(it=>chOf(it)===S.tab && (!HYT || S.hyv==='all' || (S.hyv==='late')===isLate(it)) && hitQ(it));
+  const canSel=new Set();
   const list=fl.map(it=>[DL&&view(it)==='X'?(canOX(it)&&!missedToday(it)?2:9):rank(it),it]).sort((a,b)=>DL&&(sKey(a[1])!==sKey(b[1]))?(sKey(a[1])<sKey(b[1])?-1:1) : a[0]-b[0] || cmp(a[1],b[1])).map(([r,it])=>{
     const v=view(it), o=lockOwner(it), opt=it.option?'<div class="popt">'+esc(it.option)+'</div>':'';
     let cls='card', extra='', acts='', below='', head='';
@@ -3409,20 +3421,23 @@ function renderStaff(){
     if(r===0){ cls+=' restock'; extra+='<span class="chip cancel">취소</span>'; below='<div class="row"><span class="hint" style="flex:1">주문이 취소되었습니다. 꺼낸 상품을 다시 진열해 주세요.</span><button data-act="restock">다시 진열함</button></div>'; }
     else if(r===5){ cls+=' done'; extra+='<span class="chip cancel">취소</span>'; }
     else if(r===10||r===12){ below=it.memo?'<div class="hint">메모: '+esc(it.memo)+'</div>':''; }
-    else if(r===11){ acts='<div class="acts"><button class="o" data-act="wO" aria-label="입고됨 O">O</button><button class="x" data-act="wX" aria-label="아직 없음 X">X</button></div>'; below=it.memo?'<div class="hint">메모: '+esc(it.memo)+'</div>':''; }
+    else if(r===11){ canSel.add(it.id); acts='<div class="acts"><button class="o" data-act="wO" aria-label="입고됨 O">O</button><button class="x" data-act="wX" aria-label="아직 없음 X">X</button></div>'; below=it.memo?'<div class="hint">메모: '+esc(it.memo)+'</div>':''; }
     else if(r===4){ cls+=' done'; extra+= it.status==='O' ? '<span class="chip ok">O 완료</span>' : '<span class="chip no">X 완료</span>'; }
     else {
       if(r===1){ cls+=' mine'; extra+='<span class="chip find">내가 찾는 중</span>'; }
       if(r===3){ cls+=' locked'; extra+='<span class="chip find">'+esc(o)+' 찾는 중</span>'; }
-      const dis=r===3?' disabled':'';
+      const dis=r===3?' disabled':''; if(r!==3) canSel.add(it.id);
       acts='<div class="acts"><button class="o" data-act="O" aria-label="있음 O"'+dis+'>O</button><button class="x" data-act="X" aria-label="없음 X"'+dis+'>X</button></div>';
       if(r===1) below='<div class="row"><button class="sm" data-act="release">찾기 취소</button></div>';
     }
-    return head+'<li class="'+cls+'" data-id="'+esc(it.id)+'"><div class="cgrid">'+thumbHtml(it)+'<div class="cinfo"><div class="meta">'+bundleChip(it)+'<span class="chip qty">수량 '+esc(it.qty)+'</span>'+locChip(it)+(ordT(it)?'<span class="chip">'+esc(ordD(it))+'</span>':'')+extra+'</div><div class="pname">'+esc(it.product)+'</div>'+opt+'</div>'+acts+'</div>'+below+'</li>';
+    return head+'<li class="'+cls+'" data-id="'+esc(it.id)+'"><div class="cgrid">'+thumbHtml(it)+'<div class="cinfo"><div class="meta">'+(canSel.has(it.id)?'<label class="sck" aria-label="선택"><input type="checkbox" data-ssel'+(S.ssel.has(it.id)?' checked':'')+'></label>':'')+bundleChip(it)+'<span class="chip qty">수량 '+esc(it.qty)+'</span>'+locChip(it)+(ordT(it)?'<span class="chip">'+esc(ordD(it))+'</span>':'')+extra+'</div><div class="pname">'+esc(it.product)+'</div>'+opt+'</div>'+acts+'</div>'+below+'</li>';
   }).join('');
   const tools='<div class="stools" data-k="main"><input type="search" id="sQ" placeholder="상품명 검색" aria-label="상품명 검색" value="'+esc(S.sq)+'"><select id="sSort" aria-label="정렬"><option value="base"'+(S.ssort==='base'?' selected':'')+'>기본 순서</option><option value="name"'+(S.ssort==='name'?' selected':'')+'>상품명순</option><option value="qty"'+(S.ssort==='qty'?' selected':'')+'>수량 많은순</option><option value="old"'+(S.ssort==='old'?' selected':'')+'>주문일 오래된순</option><option value="new"'+(S.ssort==='new'?' selected':'')+'>주문일 최신순</option></select></div>';
   const hySeg=HYT?'<div class="seg hyseg" role="group" aria-label="주문 구분">'+[['all','전체',hyN+hyL],['new','신규주문',hyN],['late','지연건',hyL]].map(([k,t,n])=>'<button type="button" data-hyv="'+k+'" aria-pressed="'+(S.hyv===k)+'">'+t+' <span class="n">'+n+'</span></button>').join('')+'</div>':'';
-  const body=qCnt(fl.length)+(list?'<div class="hint" style="margin:0 0 8px">'+(HYT?(S.hyv==='new'?'더현대하이 신규주문입니다. 상품을 찾아서 O(있음) / X(없음)를 누르세요.':S.hyv==='late'?'더현대하이 지연건입니다. 물건이 있으면 O, 없으면 X를 누르세요. X는 다음 날 다시 나옵니다.':'더현대하이 주문 전체입니다. 위는 신규주문, 아래는 지연건입니다.'):DL?'리오더·RT·품절 상품이 있는지 확인해서 O(있음) / X(없음)를 누르세요. X는 다음 날 다시 나옵니다. O는 단품으로 출고됩니다.':'상품을 누르면 다른 직원 화면에 "찾는 중"으로 표시됩니다. 사진을 누르면 크게 보입니다.')+'</div><ul class="cards">'+list+'</ul>'
+  [...S.ssel].forEach(id=>{ if(!canSel.has(id)) S.ssel.delete(id); });
+  const sn=S.ssel.size, allOn=canSel.size>0 && [...canSel].every(id=>S.ssel.has(id));
+  const sbar=canSel.size?'<div class="sbulk'+(sn?'':' off')+'">'+(sn?'<b>'+sn+'개 선택</b>':'<span class="hint">체크하면 한 번에 O/X</span>')+'<label class="sall"><span>'+(q?'검색결과 전체':'전체')+' ('+canSel.size+')</span><input type="checkbox" data-sall'+(allOn?' checked':'')+' aria-label="'+(q?'검색결과 전체 선택':'전체 선택')+'"></label>'+(sn?'<div class="sbtns"><button type="button" class="so" data-sbulk="O">모두 O</button><button type="button" class="sx" data-sbulk="X">모두 X</button><button type="button" class="sm" data-sbulk="clear">해제</button></div>':'')+'</div>':'';
+  const body=qCnt(fl.length)+sbar+(list?'<div class="hint" style="margin:0 0 8px">'+(HYT?(S.hyv==='new'?'더현대하이 신규주문입니다. 상품을 찾아서 O(있음) / X(없음)를 누르세요.':S.hyv==='late'?'더현대하이 지연건입니다. 물건이 있으면 O, 없으면 X를 누르세요. X는 다음 날 다시 나옵니다.':'더현대하이 주문 전체입니다. 위는 신규주문, 아래는 지연건입니다.'):DL?'리오더·RT·품절 상품이 있는지 확인해서 O(있음) / X(없음)를 누르세요. X는 다음 날 다시 나옵니다. O는 단품으로 출고됩니다.':'상품을 누르면 다른 직원 화면에 "찾는 중"으로 표시됩니다. 사진을 누르면 크게 보입니다.')+'</div><ul class="cards">'+list+'</ul>'
          :'<div class="empty">'+(!S.loaded?'출고리스트를 불러오는 중입니다…':q?'"'+esc(S.sq)+'"에 맞는 상품이 없습니다.':HYT?(S.hyv==='late'?'하이 지연건이 없습니다.':S.hyv==='new'?'하이 신규주문이 없습니다.':'하이 주문이 없습니다.'):DL?'지연된 주문이 없습니다.':'확인할 상품이 없습니다.')+'</div>');
   paintStaff(el, tabs, tools, 'main', hySeg+body, hadQ, caret);
 }
@@ -3439,6 +3454,14 @@ function paintStaff(el, tabs, tools, kind, rest, hadQ, caret){
   if(hadQ){ const i=$('#sQ'); i.focus(); try{ i.setSelectionRange(caret,caret); }catch(e){} }
 }
 $('#staff').addEventListener('click', e => {
+  if(e.target.closest('.sall')){ if(e.target.matches('input[data-sall]')){ if(e.target.checked) document.querySelectorAll('#staff [data-ssel]').forEach(c=>S.ssel.add(c.closest('[data-id]').dataset.id)); else S.ssel.clear(); renderStaff(); } return; }
+  if(e.target.closest('.sck')){ e.stopPropagation(); if(e.target.matches('input[data-ssel]')){ const id=e.target.closest('[data-id]').dataset.id; if(e.target.checked) S.ssel.add(id); else S.ssel.delete(id); renderStaff(); } return; }
+  const sbk=e.target.closest('[data-sbulk]'); if(sbk){ const k=sbk.dataset.sbulk;
+    if(k==='clear'){ S.ssel.clear(); renderStaff(); return; }
+    if(!arm(sbk,'한 번 더 누르면 '+S.ssel.size+'개 '+k)) return;
+    const ids=[...S.ssel]; S.ssel.clear(); toast(ids.length+'개 '+k+' 처리 중…');
+    pool(ids,4,id=>{ const d=S.items.get(id); if(!d) return; const it=Object.assign({id},d); return (canOX(it)&&!missedToday(it)) ? (k==='O'?act.wO(id):act.wX(id)) : act.decide(id,k,false); }).then(()=>{ toast(ids.length+'개를 '+k+'로 처리했습니다.'); renderStaff(); });
+    return; }
   const nb=e.target.closest('[data-name]'); if(nb){ setName(nb.dataset.name); return; }
   if(e.target.id==='nameOk'){ const v=$('#nameIn').value.trim(); if(v) setName(v); return; }
   const hv=e.target.closest('[data-hyv]'); if(hv){ S.hyv=hv.dataset.hyv; ls.set('hp_hyv',S.hyv); renderStaff(); return; }
@@ -3982,6 +4005,7 @@ function upcOf(it){ const m=String(it.option||'').match(/\b(8\d{11,12})\b/); ret
 const home=()=>(S.cfg.homeStore||'김포');
 /* 매대 위치: shelf/m* = Maker코드→매대, shelf/b* = GRC→Maker코드 (창고 재고 파일에서) */
 S.shelf={m:{}, b:{}, meta:null, ids:[]};
+S.ssel=new Set();
 /* 의류 사이즈 맞추기: 주문 옵션(+상품명)에 창고 사이즈가 들어 있으면 그 사이즈 Maker코드만 */
 function sizeHit(size, text){
   size=String(size||'').trim(); if(!size) return false;
