@@ -3547,7 +3547,7 @@ $('#admin').addEventListener('click', async e => {
   if(e.target.id==='copyHy'){ const t=sorted().filter(it=>view(it)==='O'&&isHy(it)&&!it.hyDone).map(it=>ord(it.id,'orderNo')).filter(Boolean).join('\n');
     navigator.clipboard.writeText(t).then(()=>toast('주문번호를 복사했습니다. 더현대하이 홈페이지 검색칸에 붙여넣으세요.'), ()=>{ const ta=document.createElement('textarea'); ta.value=t; ta.rows=6; ta.style.width='100%'; $('#aTabNote').appendChild(ta); ta.select(); toast('자동 복사가 막혀 있어요. 아래 칸을 길게 눌러 복사하세요.'); }); return; }
   const mo=e.target.closest('[data-more]'); if(mo){ S.moreId=mo.dataset.more; renderAdmin(); return; }
-  const bk=e.target.closest('[data-bulk]'); if(bk){ if(bk.dataset.bulk==='clear'){ S.sel.clear(); renderAdmin(); return; } if(['O','X','soldout','hyDone','hyUndo'].includes(bk.dataset.bulk) && !arm(bk,'한 번 더 누르면 '+S.sel.size+'건 처리')) return; return runBulk(bk.dataset.bulk); }
+  const bk=e.target.closest('[data-bulk]'); if(bk){ if(bk.dataset.bulk==='clear'){ S.sel.clear(); renderAdmin(); return; } if(bk.dataset.bulk==='del' && !arm(bk,'한 번 더 누르면 '+S.sel.size+'건 삭제')) return; if(['O','X','soldout','hyDone','hyUndo'].includes(bk.dataset.bulk) && !arm(bk,'한 번 더 누르면 '+S.sel.size+'건 처리')) return; return runBulk(bk.dataset.bulk); }
   const ct=e.target.closest('[data-contact]'); if(ct){ act.contact(ct.closest('[data-id]').dataset.id, ct.dataset.contact); return; }
   const wd=e.target.closest('[data-wday]'); if(wd){ S.wday=wd.dataset.wday; renderAdmin(); return; }
   if(e.target.id==='arriveDay'){ if(!arm(e.target,'한 번 더 누르면 입고 처리')) return; const ids=sorted().filter(it=>waiting(it)&&dKey(it)===S.wday).map(it=>it.id); await pool(ids,3,id=>act.arrive(id)); toast(ids.length+'건을 매장 지연건 탭에 다시 보냈습니다.'); return; }
@@ -4156,6 +4156,7 @@ function renderBulk(rows){
   const h = n ? '<div class="bulk"><b>'+n+'건 선택</b>'+
     '<div class="row"><label class="hint" style="display:flex;gap:6px;align-items:center">입고 예정일 <input type="date" id="bEta" value="'+esc(S.bEta)+'"></label><button class="sm pri" data-bulk="eta">날짜 적용</button></div>'+
     '<div class="row"><button class="sm" data-bulk="reorder">리오더로</button><button class="sm" data-bulk="hold">확인 필요로</button><button class="sm bx" data-bulk="soldout">품절취소 연락</button></div>'+
+    (S.atab==='cancel'?'<div class="row"><button class="sm bx" data-bulk="del">선택한 취소건 삭제</button></div>':'')+
     (S.atab==='hy'?'<div class="row"><button class="sm pri" data-bulk="hyDone">홈페이지 처리함</button><button class="sm" data-bulk="hyUndo">홈페이지 처리 취소</button></div>':'')+'<div class="row"><button class="sm bo" data-bulk="O">O</button><button class="sm bx" data-bulk="X">X</button><button class="sm" data-bulk="clear">선택 해제</button></div></div>'
     : (rows.length ? '<div class="hint" style="margin:0 0 6px">왼쪽 칸을 체크하면 여러 건을 한 번에 처리할 수 있습니다. 맨 위 칸을 체크하면 이 탭 전체가 선택됩니다.</div>' : '');
   if(el.dataset.h!==h){ el.dataset.h=h; el.innerHTML=h; }
@@ -4163,6 +4164,9 @@ function renderBulk(rows){
 async function runBulk(k){
   const its=[...S.sel].map(id=>Object.assign({id},S.items.get(id))).filter(it=>it.channel!==undefined);
   let pick=[], fn=null, label='';
+  if(k==='del'){ pick=its.filter(it=>view(it)==='cancel'); if(!pick.length){ toast('출고 전 취소 건만 삭제할 수 있습니다.'); return; }
+    try{ await removeItems(pick.map(it=>it.id)); toast(pick.length+'건을 삭제했습니다.'+(its.length>pick.length?' (취소건이 아닌 '+(its.length-pick.length)+'건은 건너뜀)':'')); }catch(err){ toast('삭제하지 못했습니다.'); }
+    S.sel.clear(); renderAdmin(); return; }
   if(k==='eta'){ const d=($('#bEta')||{}).value||S.bEta; if(!d){ toast('날짜를 골라 주세요.'); return; } pick=its.filter(it=>view(it)==='X' && it.xPlan && it.xPlan!=='soldout'); fn=id=>act.eta(id,d); label=dLabel(d)+' 입고 예정으로 바꿨습니다'; if(!pick.length){ toast('날짜는 리오더·RT·확인 필요 건에만 넣을 수 있습니다. 먼저 [리오더로]를 눌러 주세요.'); return; } }
   else if(k==='reorder'||k==='hold'||k==='soldout'){ pick=its.filter(it=>view(it)==='X'); fn=id=>act.plan(id,k); label=(k==='reorder'?'리오더로':k==='hold'?'확인 필요로':'품절취소 연락으로')+' 정했습니다'; if(!pick.length){ toast('X(재고 없음) 건만 정할 수 있습니다.'); return; } }
   else if(k==='notified'){ pick=its.filter(it=>view(it)==='X'); fn=id=>act.notified(id); label='고객 지연 안내함으로 표시했습니다'; }
