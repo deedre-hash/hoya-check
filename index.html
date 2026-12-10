@@ -3369,27 +3369,32 @@ function renderStaff(){
   const chOf=staffGrp;
   const mine=sorted().map(it=>[myKind(it),it]).filter(x=>x[0]);
   const tabs=chans.map(c=>{ const n=c===MINE ? mine.filter(x=>myUndoable(x[0],x[1])).length : all.filter(it=>chOf(it)===c && (c==='지연건'||c==='더현대하이' ? view(it)==='pending' || (canOX(it)&&!missedToday(it)) : view(it)==='pending')).length; return '<button role="tab" aria-selected="'+(c===S.tab)+'" data-tab="'+esc(c)+'">'+esc(c)+'<span class="n">'+n+'</span></button>'; }).join('');
+  const q=S.sq.trim().toLowerCase(), hitQ=it=>!q || (String(it.product)+' '+String(it.option||'')).toLowerCase().includes(q);
+  const hadQ=document.activeElement && document.activeElement.id==='sQ', caret=hadQ?document.activeElement.selectionStart:0;
+  const qCnt=n=>q?'<div class="hint" style="margin:0 0 6px"><b>"'+esc(S.sq)+'" 검색 결과 '+n+'개</b></div>':'';
   if(S.tab===MINE){
-    const rows=mine.sort((a,b)=>myAt(b[0],b[1])-myAt(a[0],a[1])).map(([k,it])=>{
+    const mq=mine.filter(x=>hitQ(x[1]));
+    const rows=mq.sort((a,b)=>myAt(b[0],b[1])-myAt(a[0],a[1])).map(([k,it])=>{
       const opt=it.option?'<div class="popt">'+esc(it.option)+'</div>':'', ok=myUndoable(k,it);
       const what = k==='wX' ? '<span class="chip no">입고 X 누름</span>' : k==='wO' ? '<span class="chip ok">입고 O 누름</span>' : it.status==='O' ? '<span class="chip ok">O 누름</span>' : '<span class="chip no">X 누름</span>';
       const below = ok ? '' : '<div class="hint">'+(it.cancelled?'주문이 취소된 상품입니다.':'관리자가 이미 처리했어요. 바꾸려면 관리자에게 말해 주세요.')+'</div>';
       const acts = ok ? '<div class="acts"><button class="undo" data-act="sUndo">되돌리기</button></div>' : '';
       return '<li class="card'+(ok?'':' done')+'" data-id="'+esc(it.id)+'"><div class="cgrid">'+thumbHtml(it)+'<div class="cinfo"><div class="meta">'+what+'<span class="chip">'+hm(myAt(k,it))+'</span><span class="chip">'+esc(staffGrp(it))+'</span><span class="chip qty">수량 '+esc(it.qty)+'</span></div><div class="pname">'+esc(it.product)+'</div>'+opt+'</div>'+acts+'</div>'+below+'</li>';
     }).join('');
-    el.innerHTML='<div class="tabs" role="tablist">'+tabs+'</div>'+(rows?'<div class="hint" style="margin:0 0 8px">내가 누른 상품입니다 (최근 순). 잘못 눌렀으면 [되돌리기]를 누르세요. 원래 탭으로 다시 돌아갑니다. 관리자가 운송장을 출력하면 목록이 비워집니다.</div><ul class="cards">'+rows+'</ul>':'<div class="empty">누른 상품이 없습니다. (운송장 출력 후 새로 누른 것만 보입니다)</div>');
+    const mtools='<div class="stools" data-k="mine"><input type="search" id="sQ" placeholder="상품명 검색" aria-label="상품명 검색" value="'+esc(S.sq)+'"></div>';
+    paintStaff(el, tabs, mtools, 'mine', qCnt(mq.length)+(rows?'<div class="hint" style="margin:0 0 8px">내가 누른 상품입니다 (최근 순). 잘못 눌렀으면 [되돌리기]를 누르세요. 원래 탭으로 다시 돌아갑니다. 관리자가 운송장을 출력하면 목록이 비워집니다.</div><ul class="cards">'+rows+'</ul>':(q?'<div class="empty">"'+esc(S.sq)+'"에 맞는 상품이 없습니다.</div>':'<div class="empty">누른 상품이 없습니다. (운송장 출력 후 새로 누른 것만 보입니다)</div>')), hadQ, caret);
     return;
   }
   const rank=it=>{ const v=view(it), o=lockOwner(it);
     if(v==='cancel') return (it.status==='O'||o) && !it.restocked ? 0 : 5;
     if(v==='pending') return o===S.name?1 : it.arrived?1.5 : o?3 : 2; return 4; };
-  const q=S.sq.trim().toLowerCase();
   const cmp = S.ssort==='name' ? (a,b)=>String(a.product).localeCompare(String(b.product),'ko') : S.ssort==='qty' ? (a,b)=>(b.qty||0)-(a.qty||0) : S.ssort==='old' ? (a,b)=>ordT(a)-ordT(b) : S.ssort==='new' ? (a,b)=>ordT(b)-ordT(a) : ()=>0;
   const HYT=S.tab==='더현대하이', DL=S.tab==='지연건'||HYT;
   let lastK=null;
   const sKey=it=>HYT ? (isLate(it)?'B'+dKey(it):'A') : dKey(it);
   const hyAll=HYT?all.filter(it=>chOf(it)===S.tab):[], hyN=hyAll.filter(it=>!isLate(it)&&view(it)==='pending').length, hyL=hyAll.filter(it=>isLate(it)&&(view(it)==='pending'||(canOX(it)&&!missedToday(it)))).length;
-  const list=all.filter(it=>chOf(it)===S.tab && (!HYT || S.hyv==='all' || (S.hyv==='late')===isLate(it)) && (!q || (String(it.product)+' '+String(it.option||'')).toLowerCase().includes(q))).map(it=>[DL&&view(it)==='X'?(canOX(it)&&!missedToday(it)?2:9):rank(it),it]).sort((a,b)=>DL&&(sKey(a[1])!==sKey(b[1]))?(sKey(a[1])<sKey(b[1])?-1:1) : a[0]-b[0] || cmp(a[1],b[1])).map(([r,it])=>{
+  const fl=all.filter(it=>chOf(it)===S.tab && (!HYT || S.hyv==='all' || (S.hyv==='late')===isLate(it)) && hitQ(it));
+  const list=fl.map(it=>[DL&&view(it)==='X'?(canOX(it)&&!missedToday(it)?2:9):rank(it),it]).sort((a,b)=>DL&&(sKey(a[1])!==sKey(b[1]))?(sKey(a[1])<sKey(b[1])?-1:1) : a[0]-b[0] || cmp(a[1],b[1])).map(([r,it])=>{
     const v=view(it), o=lockOwner(it), opt=it.option?'<div class="popt">'+esc(it.option)+'</div>':'';
     let cls='card', extra='', acts='', below='', head='';
     if(DL){ const sk=sKey(it), k=dKey(it); if(sk!==lastK){ if(HYT && sk[0]!==(lastK||' ')[0]) head='<li class="dhead hyg">'+(sk==='A'?'신규주문':'지연건 (리오더·RT·품절·확인 필요)')+'</li>'; lastK=sk; if(sk!=='A') head+='<li class="dhead'+(k[0]==='1'&&k.slice(1)<today()?' late':'')+'">'+esc(HYT&&k==='9'?'입고 확인 O · 하이 출고 대상':k==='8'?'품절 · 재고 있으면 O':dName(k))+'</li>'; } }
@@ -3413,20 +3418,22 @@ function renderStaff(){
     }
     return head+'<li class="'+cls+'" data-id="'+esc(it.id)+'"><div class="cgrid">'+thumbHtml(it)+'<div class="cinfo"><div class="meta">'+bundleChip(it)+'<span class="chip qty">수량 '+esc(it.qty)+'</span>'+locChip(it)+(ordT(it)?'<span class="chip">'+esc(ordD(it))+'</span>':'')+extra+'</div><div class="pname">'+esc(it.product)+'</div>'+opt+'</div>'+acts+'</div>'+below+'</li>';
   }).join('');
-  const hadQ=document.activeElement && document.activeElement.id==='sQ', caret=hadQ?document.activeElement.selectionStart:0;
-  const tools='<div class="stools"><input type="search" id="sQ" placeholder="상품명 검색" aria-label="상품명 검색" value="'+esc(S.sq)+'"><select id="sSort" aria-label="정렬"><option value="base"'+(S.ssort==='base'?' selected':'')+'>기본 순서</option><option value="name"'+(S.ssort==='name'?' selected':'')+'>상품명순</option><option value="qty"'+(S.ssort==='qty'?' selected':'')+'>수량 많은순</option><option value="old"'+(S.ssort==='old'?' selected':'')+'>주문일 오래된순</option><option value="new"'+(S.ssort==='new'?' selected':'')+'>주문일 최신순</option></select></div>';
+  const tools='<div class="stools" data-k="main"><input type="search" id="sQ" placeholder="상품명 검색" aria-label="상품명 검색" value="'+esc(S.sq)+'"><select id="sSort" aria-label="정렬"><option value="base"'+(S.ssort==='base'?' selected':'')+'>기본 순서</option><option value="name"'+(S.ssort==='name'?' selected':'')+'>상품명순</option><option value="qty"'+(S.ssort==='qty'?' selected':'')+'>수량 많은순</option><option value="old"'+(S.ssort==='old'?' selected':'')+'>주문일 오래된순</option><option value="new"'+(S.ssort==='new'?' selected':'')+'>주문일 최신순</option></select></div>';
   const hySeg=HYT?'<div class="seg hyseg" role="group" aria-label="주문 구분">'+[['all','전체',hyN+hyL],['new','신규주문',hyN],['late','지연건',hyL]].map(([k,t,n])=>'<button type="button" data-hyv="'+k+'" aria-pressed="'+(S.hyv===k)+'">'+t+' <span class="n">'+n+'</span></button>').join('')+'</div>':'';
-  const body=(list?'<div class="hint" style="margin:0 0 8px">'+(HYT?(S.hyv==='new'?'더현대하이 신규주문입니다. 상품을 찾아서 O(있음) / X(없음)를 누르세요.':S.hyv==='late'?'더현대하이 지연건입니다. 물건이 있으면 O, 없으면 X를 누르세요. X는 다음 날 다시 나옵니다.':'더현대하이 주문 전체입니다. 위는 신규주문, 아래는 지연건입니다.'):DL?'리오더·RT·품절 상품이 있는지 확인해서 O(있음) / X(없음)를 누르세요. X는 다음 날 다시 나옵니다. O는 단품으로 출고됩니다.':'상품을 누르면 다른 직원 화면에 "찾는 중"으로 표시됩니다. 사진을 누르면 크게 보입니다.')+'</div><ul class="cards">'+list+'</ul>'
+  const body=qCnt(fl.length)+(list?'<div class="hint" style="margin:0 0 8px">'+(HYT?(S.hyv==='new'?'더현대하이 신규주문입니다. 상품을 찾아서 O(있음) / X(없음)를 누르세요.':S.hyv==='late'?'더현대하이 지연건입니다. 물건이 있으면 O, 없으면 X를 누르세요. X는 다음 날 다시 나옵니다.':'더현대하이 주문 전체입니다. 위는 신규주문, 아래는 지연건입니다.'):DL?'리오더·RT·품절 상품이 있는지 확인해서 O(있음) / X(없음)를 누르세요. X는 다음 날 다시 나옵니다. O는 단품으로 출고됩니다.':'상품을 누르면 다른 직원 화면에 "찾는 중"으로 표시됩니다. 사진을 누르면 크게 보입니다.')+'</div><ul class="cards">'+list+'</ul>'
          :'<div class="empty">'+(!S.loaded?'출고리스트를 불러오는 중입니다…':q?'"'+esc(S.sq)+'"에 맞는 상품이 없습니다.':HYT?(S.hyv==='late'?'하이 지연건이 없습니다.':S.hyv==='new'?'하이 신규주문이 없습니다.':'하이 주문이 없습니다.'):DL?'지연된 주문이 없습니다.':'확인할 상품이 없습니다.')+'</div>');
-  /* 검색칸은 다시 만들지 않는다 (한글 입력이 끊기지 않게) */
-  const q0=el.querySelector('#sQ'), rest=el.querySelector('#sRest'), tb0=el.querySelector('#sTabs');
-  if(q0 && rest && tb0){
-    tb0.innerHTML=tabs; rest.innerHTML=hySeg+body;
+  paintStaff(el, tabs, tools, 'main', hySeg+body, hadQ, caret);
+}
+/* 검색칸은 다시 만들지 않는다 (한글 입력이 끊기지 않게) */
+function paintStaff(el, tabs, tools, kind, rest, hadQ, caret){
+  const q0=el.querySelector('#sQ'), r0=el.querySelector('#sRest'), tb0=el.querySelector('#sTabs'), t0=el.querySelector('.stools');
+  if(q0 && r0 && tb0 && t0 && t0.dataset.k===kind){
+    tb0.innerHTML=tabs; r0.innerHTML=rest;
     if(document.activeElement!==q0 && q0.value!==S.sq) q0.value=S.sq;
     const ss=el.querySelector('#sSort'); if(ss && ss.value!==S.ssort) ss.value=S.ssort;
     return;
   }
-  el.innerHTML='<div class="tabs" role="tablist" id="sTabs">'+tabs+'</div>'+tools+'<div id="sRest">'+hySeg+body+'</div>';
+  el.innerHTML='<div class="tabs" role="tablist" id="sTabs">'+tabs+'</div>'+tools+'<div id="sRest">'+rest+'</div>';
   if(hadQ){ const i=$('#sQ'); i.focus(); try{ i.setSelectionRange(caret,caret); }catch(e){} }
 }
 $('#staff').addEventListener('click', e => {
