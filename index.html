@@ -3276,6 +3276,8 @@ function hm(ts){ const d=new Date(ts); return String(d.getHours()).padStart(2,'0
 function dayPlus(n){ const d=new Date(); d.setDate(d.getDate()+n); return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'); }
 function today(){ const d=new Date(); return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'); }
 const isHy = it => it.channel==='더현대하이';
+/* 출고 전 취소는 취소된 날이 지나면 화면에서 숨김 (매대에 다시 진열해야 하는 것은 진열할 때까지 남김) */
+const oldCancel = it => it.cancelled && (it.cancelledAt||0) < dayStart() && !(it.status==='O' && !it.restocked);
 function sorted(){ return [...S.items.entries()].map(([id,it])=>Object.assign({id},it)).sort((a,b)=>a.id<b.id?-1:1); }
 function imgKey(it){ const c=codeOf(it); if(c) return c; let h=5381; const t=String(it.product||''); for(let i=0;i<t.length;i++) h=((h<<5)+h+t.charCodeAt(i))>>>0; return 'p'+h.toString(36); }
 function imgUrl(k){ const d=S.imgs[k]; const u=d&&String(d.url||''); return u && (u.startsWith('/_blob/')||u.startsWith('https://')||/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+\/=]+$/.test(u)) ? u : ''; }
@@ -3363,7 +3365,7 @@ function renderStaff(){
       '<div class="row"><input type="text" id="nameIn" placeholder="이름 직접 입력" style="flex:1"><button class="pri" id="nameOk">확인</button></div></div>';
     return;
   }
-  const all=sorted().filter(it=>view(it)!=='unconf' || it.arrived);
+  const all=sorted().filter(it=>(view(it)!=='unconf' || it.arrived) && !oldCancel(it));
   const chans=GROUPS.concat([MINE]);
   if(!chans.includes(S.tab)) S.tab='신규주문';
   const chOf=staffGrp;
@@ -3459,7 +3461,7 @@ const LABEL={pending:'확인 대기',O:'출고가능',X:'리오더',unconf:'미�
 const CHIP={pending:'find',O:'ok',X:'no',unconf:'unc',cancel:'cancel',done:''};
 function ord(id,key){ const o=S.orders.get(id); if(!o) return ''; const i=o.cols[key]; return i>=0 ? o.raw[i] : ''; }
 function renderAdmin(){
-  const all=sorted().filter(it=>view(it)!=='done'), by=k=>all.filter(it=> k==='O' ? view(it)==='O'&&!isHy(it) : k==='hy' ? view(it)==='O'&&isHy(it) : k==='wait' ? delayed(it) : k==='X' ? view(it)==='X'&&!it.xPlan : k==='pending' ? view(it)==='pending'&&!it.arrived : view(it)===k);
+  const all=sorted().filter(it=>view(it)!=='done' && !oldCancel(it)), by=k=>all.filter(it=> k==='O' ? view(it)==='O'&&!isHy(it) : k==='hy' ? view(it)==='O'&&isHy(it) : k==='wait' ? delayed(it) : k==='X' ? view(it)==='X'&&!it.xPlan : k==='pending' ? view(it)==='pending'&&!it.arrived : view(it)===k);
   const unc=by('unconf');
   $('#aAlert').innerHTML = unc.length ? '<div class="alert"><div class="row" style="justify-content:space-between"><h2>미확인 '+unc.length+'건 · 마감까지 O/X가 입력되지 않았습니다</h2><button class="sm" id="resendAll">전체 매장에 다시 보내기</button></div><ul>'+
     unc.map(it=>'<li data-id="'+esc(it.id)+'"><div class="t"><b>'+esc(it.channel)+'</b> · '+esc(it.product)+(it.option?' / '+esc(it.option):'')+' · 수량 '+esc(it.qty)+'</div><div class="row"><button class="sm" data-a="resend">매장에 다시 보내기</button><button class="sm bo" data-a="O">O 지정</button><button class="sm bx" data-a="X">X 지정</button></div></li>').join('')+'</ul></div>' : '';
@@ -4355,7 +4357,7 @@ function applySub(){
 }
 function subCount(k){
   if(!S.items) return '';
-  const all=sorted().filter(it=>view(it)!=='done');
+  const all=sorted().filter(it=>view(it)!=='done' && !oldCancel(it));
   const n = k==='pending'?all.filter(it=>view(it)==='pending'&&!it.arrived).length : k==='O'?all.filter(it=>view(it)==='O'&&!isHy(it)).length : k==='hy'?all.filter(it=>view(it)==='O'&&isHy(it)).length
     : k==='cancel'?all.filter(it=>view(it)==='cancel').length : k==='X'?all.filter(it=>view(it)==='X'&&!it.xPlan).length : k==='wait'?all.filter(delayed).length : k==='all'?all.length : null;
   return n==null?'':n;
