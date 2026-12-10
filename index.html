@@ -3339,6 +3339,9 @@ const act = {
     return {status:v, checkedBy: admin?'관리자':S.name, checkedAt:Date.now(), lockBy:'', lockAt:0};
   }),
   restock: id => guarded(id, d => ({restocked:true})),
+  autoRo: id => guarded(id, d => { const ro={xPlan:'reorder', rtFrom:'', planAt:Date.now(), eta:dayPlus(3), roFiledAt:0, rtFiledAt:0, delayNotified:false, autoRo:true};
+    if(d.status==='pending' && !d.cancelled && !d.arrived && !otherLock(d)) return Object.assign({status:'X', checkedBy:'자동(창고 재고 없음)', checkedAt:Date.now(), lockBy:'', lockAt:0}, ro);
+    if(d.status==='X' && !d.xPlan && !d.cancelled) return ro; return null; }),
   resend: id => guarded(id, d => d.status==='pending' ? {sentAt:Date.now(), lockBy:'', lockAt:0} : null),
   plan: (id, v, from) => guarded(id, d => d.status==='X' ? {xPlan:v||'', rtFrom:v==='rt'?(from||''):'', planAt:v?Date.now():0, eta: v==='rt'?dayPlus(2) : v==='reorder'?dayPlus(3) : '', roFiledAt:0, rtFiledAt:0, delayNotified:false} : null),
   eta: (id, v) => guarded(id, d => ({eta:v||''})),
@@ -3908,7 +3911,7 @@ const roIn = it => it.arrived==='reorder' || it.arrived==='rt';
 const inName = a => (a==='rt'?'RT':'리오더')+' 입고분';
 /* 출고완료 기록의 매대: 리오더 입고분이면(기록 또는 주문에 표시) 예전에 매대로 적혔어도 매대 아님으로 */
 const shipShelf=(r,it)=> roIn(r) ? inName(r.arrived)+' (매대 아님)' : (it && roIn(it)) ? inName(it.arrived)+' (매대 아님)' : (r.shelf||(it?takenShelf(Object.assign({id:r.id},it)):'기록 없음'));
-function takenShelf(it){ if(roIn(it)) return inName(it.arrived)+' (매대 아님)'; if(it.pickShelf) return it.pickShelf; const l=shelfOf(it); return l.length===1 ? l[0] : l.length ? '미선택 ('+l.join(' / ')+')' : '매대 정보 없음'; }
+function takenShelf(it){ if(roIn(it)) return inName(it.arrived)+' (매대 아님)'; const tk=takenMap(), t=tk.ids&&tk.ids.get(it.id); if(t) return t[0].split('\u0000')[1]; if(it.pickShelf) return it.pickShelf; const l=shelfOf(it); return l.length===1 ? l[0] : l.length ? '미선택 ('+l.join(' / ')+')' : '매대 정보 없음'; }
 /* Maker코드 = 매대 찾을 때 쓰는 코드 (재고실사·창고 재고 파일) */
 function makerOf(it){ return makersFor(it).join(', '); }
 async function dlShelf(rows, fname){
@@ -4026,32 +4029,50 @@ function makersFor(it){
   return [...new Set(l.map(x=>x.mk))];
 }
 /* 매대 파일 수량(원래) */
+/* 불량·트리 매대는 출고에 쓰지 않음 */
+const badShelf = n => /불량|불령|트리/.test(String(n||''));
 function rawShelf(makers){
   const sh=S.shelf, tot=new Map(), by=new Map();
-  makers.forEach(mk=>String(sh.m[mk]||'').split(',').filter(Boolean).forEach(x=>{ const i=x.lastIndexOf(':'), n=x.slice(0,i), q=+x.slice(i+1)||0; tot.set(n,(tot.get(n)||0)+q); if(q>0 && !by.has(n)) by.set(n,mk); }));
+  makers.forEach(mk=>String(sh.m[mk]||'').split(',').filter(Boolean).forEach(x=>{ const i=x.lastIndexOf(':'), n=x.slice(0,i), q=+x.slice(i+1)||0; if(badShelf(n)) return; tot.set(n,(tot.get(n)||0)+q); if(q>0 && !by.has(n)) by.set(n,mk); }));
   return {tot, by};
 }
 /* 매대 파일 올린 뒤에 O로 가져간 수량: Maker코드+매대별 (취소·리오더/RT 입고분 제외) */
 let takenMemo={items:null, shelf:null, map:null};
 function takenMap(){
   if(takenMemo.items===S.items && takenMemo.shelf===S.shelf) return takenMemo.map;
-  const from=(S.shelf&&S.shelf.meta&&S.shelf.meta.at)||0, map=new Map();
-  if(from) S.items.forEach((it,id)=>{
-    if(it.status!=='O' || it.cancelled || roIn(it) || (it.checkedAt||0)<=from) return;
-    const makers=makersFor(it); if(!makers.length) return;
-    const {tot,by}=rawShelf(makers), l=[...tot.entries()].filter(x=>x[1]>0);
-    const shName = it.pickShelf && tot.has(it.pickShelf) ? it.pickShelf : (l.length===1 ? l[0][0] : ''); if(!shName) return;
-    const k=by.get(shName)+'\u0000'+shName, q=Number(it.qty)||1;
-    map.set(k,(map.get(k)||0)+q); (map.ids=map.ids||new Map()).set(id,[k,q]);
-  });
+  const from=(S.shelf&&S.shelf.meta&&S.shelf.meta.at)||0, map=new Map(); map.ids=new Map();
+  if(from){
+    /* O 누른 순서대로 매대 재고에서 뺌. 매대를 고르지 않았으면 재고가 남은 매대 중 하나를 무작위(주문마다 고정)로 */
+    const rem=new Map(), left=(mk,n)=>{ const k=mk+'\u0000'+n; if(!rem.has(k)) rem.set(k,(rawShelf([mk]).tot.get(n)||0)); return rem.get(k); };
+    const list=[]; S.items.forEach((it,id)=>{ if(it.status!=='O' || it.cancelled || roIn(it) || (it.checkedAt||0)<=from) return; list.push([id,it]); });
+    list.sort((a,b)=>(a[1].checkedAt||0)-(b[1].checkedAt||0) || (a[0]<b[0]?-1:1));
+    list.forEach(([id,it])=>{
+      const makers=makersFor(Object.assign({id},it)); if(!makers.length) return;
+      const c=[]; makers.forEach(mk=>rawShelf([mk]).tot.forEach((q,n)=>{ if(q>0) c.push([mk,n]); })); if(!c.length) return;
+      const avail=c.filter(([mk,n])=>left(mk,n)>0), pool2=avail.length?avail:c;
+      let pick=it.pickShelf ? (pool2.find(x=>x[1]===it.pickShelf) || c.find(x=>x[1]===it.pickShelf)) : null;
+      if(!pick){ let h=0; for(const ch of String(id)) h=(h*31+ch.charCodeAt(0))>>>0; pick=pool2[h%pool2.length]; }
+      const k=pick[0]+'\u0000'+pick[1], q=Number(it.qty)||1;
+      rem.set(k,left(pick[0],pick[1])-q); map.set(k,(map.get(k)||0)+q); map.ids.set(id,[k,q]);
+    });
+  }
   takenMemo={items:S.items, shelf:S.shelf, map}; return map;
+}
+/* 지울 주문이 뺀 매대 수량을 매대 재고에 영구 반영 (관리자만) */
+async function foldTaken(ids){
+  const tk=takenMap(); if(!tk.ids) return; const red=new Map();
+  ids.forEach(id=>{ const t=tk.ids.get(id); if(t) red.set(t[0],(red.get(t[0])||0)+t[1]); });
+  if(!red.size) return;
+  const m=Object.assign({}, S.shelf.m);
+  red.forEach((q,k)=>{ const [mk,n]=k.split('\u0000'); const l=String(m[mk]||'').split(',').filter(Boolean).map(x=>{ const i=x.lastIndexOf(':'); return [x.slice(0,i), +x.slice(i+1)||0]; });
+    const e=l.find(x=>x[0]===n); if(e) e[1]=Math.max(0,e[1]-q); m[mk]=l.map(x=>x[0]+':'+x[1]).join(','); });
+  await saveShelfMap('m', m, null);
 }
 function shelfQty(it){
   const makers=makersFor(it), {tot}=rawShelf(makers), tk=takenMap(), mine=tk.ids&&it.id?tk.ids.get(it.id):null;
   /* 다른 주문이 이미 가져간 수량은 빼서 보여줌 (이 주문 자신이 가져간 것은 빼지 않음) */
   makers.forEach(mk=>tot.forEach((q,n)=>{ const k=mk+'\u0000'+n; let t=tk.get(k)||0; if(mine&&mine[0]===k) t-=mine[1]; if(t>0) tot.set(n,q-t); }));
-  const all=[...tot.entries()].filter(x=>x[1]>0).sort((a,b)=>b[1]-a[1]), bad=x=>/불량|불령/.test(x[0]), good=all.filter(x=>!bad(x));
-  return good.length ? good : all.map(x=>[x[0]+'(불량)',x[1]]);
+  return [...tot.entries()].filter(x=>x[1]>0 && !badShelf(x[0])).sort((a,b)=>b[1]-a[1]);
 }
 function shelfOf(it){ return shelfQty(it).map(x=>x[0]); }
 const locChip = it => { if(roIn(it)) return '<span class="chip bundle">'+inName(it.arrived)+'으로 출고 · 매대에서 빼지 마세요</span>'; const l=shelfQty(it); if(!l.length) return ''; if(l.length===1) return '<span class="chip loc">매대 '+esc(l[0][0])+'</span>';
@@ -4063,6 +4084,15 @@ async function saveShelfMap(prefix, map, extra){
   for(let i=0;i<docs.length;i++) await w(()=>S.db.doc('shelf/'+prefix+i).set({map:docs[i]}));
   for(const id of S.shelf.ids) if(id.startsWith(prefix) && +id.slice(prefix.length)>=docs.length) await w(()=>S.db.doc('shelf/'+id).delete());
   if(extra) await w(()=>S.db.doc('shelf/meta-'+prefix).set(extra));
+}
+/* 창고 파일 기준 우리 매장 재고 0 + 본사 재고 있음 → 자동 리오더 (관리자 화면에 창고 파일이 올라가 있을 때) */
+const autoRoBusy=new Set();
+function autoReorder(){
+  if(!S.stock || !S.db || !(S.isAdmin && S.unlocked)) return;
+  const ids=sorted().filter(it=>!autoRoBusy.has(it.id) && ((view(it)==='pending' && !it.arrived && !it.ex) || (view(it)==='X' && !it.xPlan)) && (()=>{ const st=stockFor(it); return !!(st && st.found && st.mine===0 && st.hq>0); })()).map(it=>it.id);
+  if(!ids.length) return;
+  ids.forEach(id=>autoRoBusy.add(id));
+  pool(ids,3,id=>act.autoRo(id)).then(()=>toast('창고 재고가 없는 '+ids.length+'건을 리오더로 넘겼습니다.'));
 }
 const noHq = it => view(it)==='X' && !it.xPlan && (()=>{ const s=stockFor(it); return !!(s && s.found && !s.hq); })();
 function stockFor(it){
@@ -4092,7 +4122,7 @@ $('#stockFile').addEventListener('change', async e => {
     S.stock={grc, maker, n, when, name:f.name};
     if(S.isAdmin && S.unlocked){ const br={}; Object.keys(grc).forEach(g=>{ const ms=[...new Set(grc[g].filter(r=>r.maker).map(r=>r.maker+(r.size?'|'+r.size:'')))]; if(ms.length) br[g]=ms.join(','); }); saveShelfMap('b', br, {at:Date.now(), name:f.name, n:Object.keys(br).length}).catch(()=>{}); }
   }catch(err){ S.stock=null; info.textContent='읽지 못했습니다: '+(err.message||err); return; }
-  renderAdmin();
+  renderAdmin(); autoReorder();
 });
 $('#shelfFile').addEventListener('change', async e => {
   const f=e.target.files[0]; if(!f||!adminOk()) return;
@@ -4354,6 +4384,7 @@ async function download(kind, name){
 $('#dlShip').addEventListener('click', () => { toast('취소 자동조회 연결 전입니다. 채널 취소요청을 한 번 더 확인하세요.'); download('O','운송장대상').then(ok=>{ if(ok) saveCfg({wbAt:Date.now()}); }); });
 $('#dlReorder').addEventListener('click', () => dlReorderForm(false));
 async function removeItems(ids){
+  await foldTaken(ids);
   const gone=new Set(ids);
   await pool(ids,4,id=>w(()=>S.db.doc('items/'+id).delete()));
   const chunks=new Map(); S.orders.forEach((o,id)=>{ if(!chunks.has(o.chunk)) chunks.set(o.chunk,[]); chunks.get(o.chunk).push(id); });
@@ -4494,7 +4525,7 @@ async function start(){
   db.doc('config/main').onSnapshot(s=>{ if(s.exists) S.cfg=Object.assign({staff:[],lockMin:10,deadlineAt:0,closedAt:0}, s.data()); render(); }, dead);
   db.collection('items').onSnapshot(q=>{ const m=new Map(); q.docs.forEach(d=>m.set(d.id,d.data())); S.items=m;
     if(!q.metadata.fromCache || q.docs.length){ if(!S.loaded||!q.metadata.fromCache){ clearTimeout(slow); if(!$('#note').hidden && S.loaded===false) note(''); } S.loaded=true; if(!q.metadata.fromCache) note(''); }
-    render(); }, dead);
+    render(); autoReorder(); }, dead);
   if(S.isAdmin) db.doc('secure/admin').onSnapshot(snap=>{
     S.pw = snap.exists ? snap.data() : null;
     const saved=ss.get('hp_unlock');
