@@ -3416,9 +3416,17 @@ function renderStaff(){
   const hadQ=document.activeElement && document.activeElement.id==='sQ', caret=hadQ?document.activeElement.selectionStart:0;
   const tools='<div class="stools"><input type="search" id="sQ" placeholder="상품명 검색" aria-label="상품명 검색" value="'+esc(S.sq)+'"><select id="sSort" aria-label="정렬"><option value="base"'+(S.ssort==='base'?' selected':'')+'>기본 순서</option><option value="name"'+(S.ssort==='name'?' selected':'')+'>상품명순</option><option value="qty"'+(S.ssort==='qty'?' selected':'')+'>수량 많은순</option><option value="old"'+(S.ssort==='old'?' selected':'')+'>주문일 오래된순</option><option value="new"'+(S.ssort==='new'?' selected':'')+'>주문일 최신순</option></select></div>';
   const hySeg=HYT?'<div class="seg hyseg" role="group" aria-label="주문 구분">'+[['all','전체',hyN+hyL],['new','신규주문',hyN],['late','지연건',hyL]].map(([k,t,n])=>'<button type="button" data-hyv="'+k+'" aria-pressed="'+(S.hyv===k)+'">'+t+' <span class="n">'+n+'</span></button>').join('')+'</div>':'';
-  el.innerHTML='<div class="tabs" role="tablist">'+tabs+'</div>'+tools+hySeg+
-    (list?'<div class="hint" style="margin:0 0 8px">'+(HYT?(S.hyv==='new'?'더현대하이 신규주문입니다. 상품을 찾아서 O(있음) / X(없음)를 누르세요.':S.hyv==='late'?'더현대하이 지연건입니다. 물건이 있으면 O, 없으면 X를 누르세요. X는 다음 날 다시 나옵니다.':'더현대하이 주문 전체입니다. 위는 신규주문, 아래는 지연건입니다.'):DL?'리오더·RT·품절 상품이 있는지 확인해서 O(있음) / X(없음)를 누르세요. X는 다음 날 다시 나옵니다. O는 단품으로 출고됩니다.':'상품을 누르면 다른 직원 화면에 "찾는 중"으로 표시됩니다. 사진을 누르면 크게 보입니다.')+'</div><ul class="cards">'+list+'</ul>'
+  const body=(list?'<div class="hint" style="margin:0 0 8px">'+(HYT?(S.hyv==='new'?'더현대하이 신규주문입니다. 상품을 찾아서 O(있음) / X(없음)를 누르세요.':S.hyv==='late'?'더현대하이 지연건입니다. 물건이 있으면 O, 없으면 X를 누르세요. X는 다음 날 다시 나옵니다.':'더현대하이 주문 전체입니다. 위는 신규주문, 아래는 지연건입니다.'):DL?'리오더·RT·품절 상품이 있는지 확인해서 O(있음) / X(없음)를 누르세요. X는 다음 날 다시 나옵니다. O는 단품으로 출고됩니다.':'상품을 누르면 다른 직원 화면에 "찾는 중"으로 표시됩니다. 사진을 누르면 크게 보입니다.')+'</div><ul class="cards">'+list+'</ul>'
          :'<div class="empty">'+(!S.loaded?'출고리스트를 불러오는 중입니다…':q?'"'+esc(S.sq)+'"에 맞는 상품이 없습니다.':HYT?(S.hyv==='late'?'하이 지연건이 없습니다.':S.hyv==='new'?'하이 신규주문이 없습니다.':'하이 주문이 없습니다.'):DL?'지연된 주문이 없습니다.':'확인할 상품이 없습니다.')+'</div>');
+  /* 검색칸은 다시 만들지 않는다 (한글 입력이 끊기지 않게) */
+  const q0=el.querySelector('#sQ'), rest=el.querySelector('#sRest'), tb0=el.querySelector('#sTabs');
+  if(q0 && rest && tb0){
+    tb0.innerHTML=tabs; rest.innerHTML=hySeg+body;
+    if(document.activeElement!==q0 && q0.value!==S.sq) q0.value=S.sq;
+    const ss=el.querySelector('#sSort'); if(ss && ss.value!==S.ssort) ss.value=S.ssort;
+    return;
+  }
+  el.innerHTML='<div class="tabs" role="tablist" id="sTabs">'+tabs+'</div>'+tools+'<div id="sRest">'+hySeg+body+'</div>';
   if(hadQ){ const i=$('#sQ'); i.focus(); try{ i.setSelectionRange(caret,caret); }catch(e){} }
 }
 $('#staff').addEventListener('click', e => {
