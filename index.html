@@ -3441,7 +3441,9 @@ $('#staff').addEventListener('click', e => {
   if(!card.classList.contains('done') && !card.classList.contains('restock') && !card.classList.contains('mine')) act.claim(id);
 });
 $('#aQ').addEventListener('input', e => { S.aq=e.target.value; renderAdmin(); });
-$('#staff').addEventListener('input', e => { if(e.target.id==='sQ'){ S.sq=e.target.value; renderStaff(); } });
+$('#staff').addEventListener('input', e => { if(e.target.id==='sQ'){ S.sq=e.target.value; if(S.ime||e.isComposing) return; renderStaff(); } });
+$('#staff').addEventListener('compositionstart', e => { if(e.target.id==='sQ') S.ime=true; });
+$('#staff').addEventListener('compositionend', e => { if(e.target.id==='sQ'){ S.ime=false; S.sq=e.target.value; renderStaff(); } });
 $('#staff').addEventListener('change', e => { if(e.target.id==='sSort'){ S.ssort=e.target.value; ls.set('hp_ssort',S.ssort); renderStaff(); } });
 function setName(n){ S.name=n; ls.set('hp_name',n); render(); }
 
