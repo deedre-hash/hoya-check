@@ -4091,13 +4091,19 @@ const isSo = it => view(it)==='X' && it.xPlan==='soldout' && !it.arrived;
 const autoRoBusy=new Set();
 function autoReorder(){
   if(!S.stock || !S.db || !(S.isAdmin && S.unlocked)) return;
+  /* 김포 재고 = 창고 파일 수량 − 오늘 O 누른 수량. 남은 재고는 먼저 들어온 주문부터 배정, 모자라면 리오더(본사 재고 있음)·품절취소(본사·RT 매장 모두 없음) */
+  const key=st=>(st.byUpc?'u'+st.upc:'g'+st.code), left=new Map(), d0=dayStart();
+  const get=st=>{ const k=key(st); if(!left.has(k)) left.set(k, st.mine); return k; };
+  sorted().forEach(it=>{ if(it.status!=='O' || it.cancelled || (it.checkedAt||0)<d0 || roIn(it)) return; const st=stockFor(it); if(!st||!st.found) return; const k=get(st); left.set(k, left.get(k)-(Number(it.qty)||1)); });
   const ro=[], so=[];
-  sorted().forEach(it=>{ if(autoRoBusy.has(it.id) || !((view(it)==='pending' && !it.arrived && !it.ex) || (view(it)==='X' && !it.xPlan))) return;
-    const st=stockFor(it); if(!st || !st.found || st.mine>0) return;
+  sorted().filter(it=>(view(it)==='pending' && !it.arrived && !it.ex) || (view(it)==='X' && !it.xPlan)).sort((a,b)=>(a.sentAt||0)-(b.sentAt||0) || (a.id<b.id?-1:1)).forEach(it=>{
+    const st=stockFor(it); if(!st || !st.found) return; const k=get(st), q=Number(it.qty)||1;
+    if(left.get(k)>=q){ left.set(k, left.get(k)-q); return; }
+    if(autoRoBusy.has(it.id)) return;
     if(st.hq>0) ro.push(it.id); else if(!st.stores.length) so.push(it.id); });
   if(!ro.length && !so.length) return;
   ro.concat(so).forEach(id=>autoRoBusy.add(id));
-  pool(ro.map(id=>[id,'reorder']).concat(so.map(id=>[id,'soldout'])),3,([id,v])=>act.autoRo(id,v)).then(()=>toast('창고 재고 없음: 리오더 '+ro.length+'건'+(so.length?' · 품절취소 '+so.length+'건':'')+'으로 넘겼습니다.'));
+  pool(ro.map(id=>[id,'reorder']).concat(so.map(id=>[id,'soldout'])),3,([id,v])=>act.autoRo(id,v)).then(()=>toast('김포 재고 부족: 리오더 '+ro.length+'건'+(so.length?' · 품절취소 '+so.length+'건':'')+'으로 넘겼습니다.'));
 }
 const noHq = it => view(it)==='X' && !it.xPlan && (()=>{ const s=stockFor(it); return !!(s && s.found && !s.hq); })();
 function stockFor(it){
