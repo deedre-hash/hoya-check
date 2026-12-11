@@ -3637,14 +3637,16 @@ function hyDiff(d){
   const oc=d.cols.orderNo, live=new Map(), used=new Set();
   const mine=sorted().filter(it=>isHy(it) && !it.ex);
   mine.forEach(it=>{ const no=ord(it.id,'orderNo'); if(!no) return; const k=hyKey(no,it.product,it.option); if(!live.has(k)) live.set(k,[]); live.get(k).push(it); });
-  const add=[], keep=[], old=[];
+  const add=[], keep=[]; let old=[];
   d.rows.forEach(r=>{ const l=(live.get(hyKey(oc>=0?r.raw[oc]:'', r.product, r.option))||[]).filter(it=>!used.has(it.id));
     const it=l.find(x=>!['done','cancel'].includes(view(x))) || l[0];
     if(!it){ add.push(r); return; } used.add(it.id); (['done','cancel'].includes(view(it)) ? old : keep).push(it); });
   const gone=mine.filter(it=>!used.has(it.id) && ord(it.id,'orderNo') && !['done','cancel'].includes(view(it)));
   const isShip=it=>view(it)==='O' && it.hyDone;
   const left=keep.filter(it=>view(it)==='O' && it.hyDone);
-  return {add, keep, left, old, ship:gone.filter(isShip), cancel:gone.filter(it=>!isShip(it)), noNo:mine.filter(it=>!ord(it.id,'orderNo') && !['done','cancel'].includes(view(it))).length};
+  const back=old.filter(it=>view(it)==='done' && it.shipDay && it.shipDay<today());
+  old=old.filter(it=>!back.includes(it));
+  return {add, keep, left, back, old, ship:gone.filter(isShip), cancel:gone.filter(it=>!isShip(it)), noNo:mine.filter(it=>!ord(it.id,'orderNo') && !['done','cancel'].includes(view(it))).length};
 }
 function showDraft(){
   const d=S.draft, el=$('#draft');
@@ -3656,11 +3658,12 @@ function showDraft(){
       +'<div>· 이미 있는 주문 '+f.keep.length+'건 → 그대로 둠 (O/X·지연건·메모 유지)</div>'
       +'<div style="color:var(--no)">· <b>파일에서 빠진 주문 '+f.cancel.length+'건 → 출고 전 취소로 이동</b>'+(pulled?' (그중 O 누른 '+pulled+'건은 매대에 다시 진열)':'')+'</div>'+(f.cancel.length?li(f.cancel,1):'')
       +(f.left.length?'<div style="margin-top:4px">· 홈페이지 처리함인데 파일에 또 있는 주문 '+f.left.length+'건 → 송장 못 붙여 안 나간 것. 메모에 "전날 찾아둠" 적음</div>'+li(f.left):'')
+      +(f.back.length?'<div style="margin-top:4px;color:var(--no)">· <b>전날 출고완료했는데 파일에 또 있는 주문 '+f.back.length+'건 → 출고완료 취소하고 주문으로 되돌림</b> (메모에 "출고완료 취소됨" 적음)</div>'+li(f.back):'')
       +(f.ship.length?'<div style="margin-top:4px">· 홈페이지 처리함인데 파일에서 빠진 주문 '+f.ship.length+'건 → 출고완료</div>':'')
       +(f.old.length?'<div>· 이미 출고완료·취소한 주문 '+f.old.length+'건이 파일에 아직 있음 → 그대로 둠</div>':'')
       +(f.noNo?'<div>· 주문번호를 모르는 하이 주문 '+f.noNo+'건 → 비교하지 않고 그대로 둠</div>':'')
       +'<div style="margin-top:6px">맞으면 [반영하기]를 누르세요.</div>';
-    $('#send').textContent='반영하기'; $('#send').disabled=!(f.add.length||f.cancel.length||f.ship.length||f.left.length); return;
+    $('#send').textContent='반영하기'; $('#send').disabled=!(f.add.length||f.cancel.length||f.ship.length||f.left.length||f.back.length); return;
   }
   $('#send').textContent='매장에 보내기';
   const cnt={}; d.rows.forEach(r=>cnt[r.channel]=(cnt[r.channel]||0)+1);
@@ -3773,17 +3776,17 @@ $('#sample').addEventListener('click', () => {
 $('#send').addEventListener('click', async () => {
   const d=S.draft; if(!d||S.busy||!S.db) return;
   const f=d.kind==='hy' && S.items ? hyDiff(d) : null;
-  if(f && (f.cancel.length||f.ship.length) && !arm($('#send'),'한 번 더 누르면 반영')) return;
+  if(f && (f.cancel.length||f.ship.length||f.back.length) && !arm($('#send'),'한 번 더 누르면 반영')) return;
   S.busy=true; $('#send').disabled=true;
   const now=new Date(), p=n=>String(n).padStart(2,'0');
   const batch=String(now.getFullYear()).slice(2)+p(now.getMonth()+1)+p(now.getDate())+'-'+p(now.getHours())+p(now.getMinutes())+p(now.getSeconds());
   const rows=(f?f.add:d.rows).map((r,i)=>Object.assign({id:batch+'-'+String(i+1).padStart(4,'0')},r));
   try{
-    if(f){ if(f.left.length) await pool(f.left,4,it=>{ const m=String(it.memo||''); return m.includes('전날 찾아둠') ? null : act.memo(it.id, m ? '전날 찾아둠 · '+m : '전날 찾아둠'); }); if(f.cancel.length) await pool(f.cancel.map(it=>it.id),4,id=>act.cancel(id)); if(f.ship.length) await ship(f.ship.map(it=>it.id)); }
+    if(f){ if(f.left.length) await pool(f.left,4,it=>{ const m=String(it.memo||''); return m.includes('전날 찾아둠') ? null : act.memo(it.id, m ? '전날 찾아둠 · '+m : '전날 찾아둠'); }); if(f.cancel.length) await pool(f.cancel.map(it=>it.id),4,id=>act.cancel(id)); if(f.ship.length) await ship(f.ship.map(it=>it.id)); if(f.back.length) await pool(f.back,4,async it=>{ await unship(it.id, it.shipDay, true); const m=String(it.memo||''); if(!m.includes('출고완료 취소됨')) await act.memo(it.id, m ? '출고완료 취소됨 · '+m : '출고완료 취소됨'); }); }
     for(let i=0;i<rows.length;i+=40){ const part={}; rows.slice(i,i+40).forEach(r=>part[r.id]=r.raw); await w(()=>S.db.doc('orders/'+batch+'-c'+(i/40)).set({header:d.header, cols:d.cols, rows:part})); }
     let done=0; const sentAt=Date.now(), day=today();
     await pool(rows,4,async r=>{ await w(()=>S.db.doc('items/'+r.id).set({channel:r.channel, product:r.product, option:r.option, qty:r.qty, bundleNo:r.bundleNo, bundleSize:r.bundleSize, status:'pending', cancelled:r.cancelled, cancelledAt:r.cancelled?sentAt:0, restocked:false, src:d.kind||'sb', hyDone:false, hyAt:0, sentAt, day, lockBy:'', lockAt:0, checkedBy:'', checkedAt:0, ex:!!d.ex})); done++; $('#draft').textContent='매장에 보내는 중… '+done+' / '+rows.length; });
-    toast(f ? '새 주문 '+rows.length+'건 보냄 · 출고 전 취소 '+f.cancel.length+'건 · 출고완료 '+f.ship.length+'건 반영했습니다.' : rows.length+'건을 매장에 보냈습니다.'); S.draft=null; $('#file').value=''; showDraft();
+    toast(f ? '새 주문 '+rows.length+'건 보냄 · 출고 전 취소 '+f.cancel.length+'건 · 출고완료 '+f.ship.length+'건'+(f.back.length?' · 출고완료 취소 '+f.back.length+'건':'')+' 반영했습니다.' : rows.length+'건을 매장에 보냈습니다.'); S.draft=null; $('#file').value=''; showDraft();
   }catch(e){ $('#draft').textContent='보내는 중 문제가 생겼습니다. 다시 [매장에 보내기]를 눌러 주세요. ('+(e&&e.code||'오류')+')'; $('#send').disabled=false; }
   S.busy=false;
 });
@@ -3811,14 +3814,14 @@ async function ship(ids){
     toast(ids.length+'건을 출고완료 처리했습니다.');
   }catch(e){ toast('출고완료 처리를 하지 못했습니다. 다시 눌러 주세요.'); }
 }
-async function unship(id, day){
+async function unship(id, day, quiet){
   const it=S.items.get(id); day=day||(it&&it.shipDay)||today();
   try{
     const ref=S.db.doc('shipped/'+day), snap=await ref.get();
     if(snap.exists){ const rows=Object.assign({}, snap.data().rows); delete rows[id]; await w(()=>ref.set({month:snap.data().month, rows})); }
     if(it) await w(()=>S.db.doc('items/'+id).update({shipped:false, shippedAt:0}));
-    toast(it ? '출고완료를 취소했습니다. 주문 관리의 운송장 대상으로 돌아갔습니다.' : '출고완료 기록을 지웠습니다.');
-  }catch(e){ toast('되돌리지 못했습니다.'); }
+    if(!quiet) toast(it ? '출고완료를 취소했습니다. 주문 관리의 운송장 대상으로 돌아갔습니다.' : '출고완료 기록을 지웠습니다.');
+  }catch(e){ if(quiet) throw e; toast('되돌리지 못했습니다.'); }
 }
 $('#shipAll').addEventListener('click', e => { const o=sorted().filter(it=>view(it)==='O'), ids=o.filter(it=>!isHy(it)||it.hyDone).map(it=>it.id), wait=o.length-ids.length; if(!ids.length){ toast(wait?'더현대하이 '+wait+'건은 [홈페이지 처리함]을 누른 뒤 출고완료할 수 있습니다.':'출고완료 처리할 운송장 대상이 없습니다.'); return; } if(!arm(e.currentTarget, ids.length+'건 출고완료 확정')) return; ship(ids).then(()=>{ if(wait) setTimeout(()=>toast('더현대하이 '+wait+'건은 홈페이지 처리 전이라 남겨 두었습니다.'),2900); }); });
 let mUnsub=null; S.ship=[]; S.month=''; S.msort='day';
