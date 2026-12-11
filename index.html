@@ -98,6 +98,12 @@ button.thumb.ph{font-size:12px;font-weight:600;color:var(--sub);line-height:1.3;
 .ck input{width:20px;height:20px;margin:0}
 #aTable tr.sel td{background:color-mix(in srgb, var(--accent) 8%, transparent)}
 .sm.more{min-width:40px;font-weight:700;letter-spacing:1px}
+.bhead{list-style:none;font-weight:700;font-size:13px;margin:6px 0 -10px;padding:6px 10px;border-radius:10px 10px 0 0;color:#fff;background:var(--bgc)}
+.card.bg{border-left:6px solid var(--bgc);border-radius:0 0 12px 4px}
+.card.bg+.card.bg{border-radius:4px 12px 12px 4px;margin-top:-6px}
+.card.bg:not(.bgend){border-bottom-left-radius:4px}
+.card.bgend{margin-bottom:6px}
+.bgc0{--bgc:#d9822b}.bgc1{--bgc:#2f7fd8}.bgc2{--bgc:#9b4fd0}.bgc3{--bgc:#2a9d6a}
 .dhead{list-style:none;font-weight:700;font-size:15px;margin:10px 2px 0;color:var(--ink)}
 .dhead.hyg{margin-top:18px;padding-top:10px;border-top:2px solid var(--accent);color:var(--accent)}
 .chip.hy{background:var(--accent);color:var(--accent-ink)}
@@ -3313,7 +3319,9 @@ $('#photoIn').addEventListener('change', async e => {
   try{ const blob=await shrink(f, 720); const r=await S.assets.upload(blob); await w(()=>S.db.doc('images/'+k).set({url:r.url, id:r.id, by:S.name||'관리자', at:Date.now()})); toast('사진을 등록했습니다. 같은 상품은 모두 이 사진으로 보입니다.'); }
   catch(err){ toast('사진을 올리지 못했습니다. 다시 시도해 주세요.'); }
 });
-function bundleChip(it){ if(it.arrived) return '<span class="chip">단품 (지연 출고)</span>'; return it.bundleSize>1 ? '<span class="chip bundle">합배송 '+esc(it.bundleSize)+'개 · 묶음 '+esc(it.bundleNo)+'</span>' : '<span class="chip">단품</span>'; }
+function bundleChip(it,lbl){ if(it.arrived) return '<span class="chip">단품 (지연 출고)</span>'; return it.bundleSize>1 ? '<span class="chip bundle">합배송 '+esc(it.bundleSize)+'개 · 묶음 '+esc(lbl||it.bundleNo)+'</span>' : '<span class="chip">단품</span>'; }
+/* 합배송 묶음 키: 같은 업로드(주문 id 앞부분) + 묶음번호 */
+const bKey=it=>it.bundleSize>1 && !it.arrived ? String(it.id).replace(/-\d+$/,'')+'#'+it.bundleNo : '';
 
 /* ---------- 쓰기 동작 (한 상품에 O/X가 두 번 들어가지 않게 짧은 선점 후 확인) ---------- */
 async function guarded(id, fn){
@@ -3411,10 +3419,23 @@ function renderStaff(){
   const hyAll=HYT?all.filter(it=>chOf(it)===S.tab):[], hyN=hyAll.filter(it=>!isLate(it)&&view(it)==='pending').length, hyL=hyAll.filter(it=>isLate(it)&&(view(it)==='pending'||(canOX(it)&&!missedToday(it)))).length;
   const fl=all.filter(it=>chOf(it)===S.tab && (!HYT || S.hyv==='all' || (S.hyv==='late')===isLate(it)) && hitQ(it));
   const canSel=new Set();
-  const list=fl.map(it=>[DL&&view(it)==='X'?(canOX(it)&&!missedToday(it)?2:9):rank(it),it]).sort((a,b)=>DL&&(sKey(a[1])!==sKey(b[1]))?(sKey(a[1])<sKey(b[1])?-1:1) : a[0]-b[0] || cmp(a[1],b[1])).map(([r,it])=>{
+  const pairs=fl.map(it=>[DL&&view(it)==='X'?(canOX(it)&&!missedToday(it)?2:9):rank(it),it]);
+  /* 기본 순서: 같은 합배송은 붙여서 보여줌 (묶음 안에서 가장 앞 순서 기준) */
+  const BG=S.ssort==='base', gR=new Map(), gI=new Map();
+  if(BG) pairs.forEach(([r,it])=>{ const k=bKey(it); if(!k) return; const k2=(DL?sKey(it):'')+k; gR.set(k2,Math.min(gR.has(k2)?gR.get(k2):1e9,r)); if(!gI.has(k2)||it.id<gI.get(k2)) gI.set(k2,it.id); });
+  const gk=it=>{ const k=bKey(it); return k ? (DL?sKey(it):'')+k : ''; };
+  const gr=(p)=>{ const k=BG&&gk(p[1]); return k ? gR.get(k) : p[0]; }, gid=(p)=>{ const k=BG&&gk(p[1]); return k ? gI.get(k) : p[1].id; };
+  pairs.sort((a,b)=>DL&&(sKey(a[1])!==sKey(b[1]))?(sKey(a[1])<sKey(b[1])?-1:1) : BG ? (gr(a)-gr(b) || (gid(a)<gid(b)?-1:gid(a)>gid(b)?1:0) || a[0]-b[0] || (a[1].id<b[1].id?-1:1)) : a[0]-b[0] || cmp(a[1],b[1]));
+  const gLbl=new Map(), gCnt=new Map(); let gN=0;
+  if(BG) pairs.forEach(([r,it])=>{ const k=gk(it); if(!k) return; gCnt.set(k,(gCnt.get(k)||0)+1); if(!gLbl.has(k)) gLbl.set(k,++gN); });
+  let lastG='';
+  const list=pairs.map(([r,it],ix)=>{
     const v=view(it), o=lockOwner(it), opt=it.option?'<div class="popt">'+esc(it.option)+'</div>':'';
     let cls='card', extra='', acts='', below='', head='';
     if(DL){ const sk=sKey(it), k=dKey(it); if(sk!==lastK){ if(HYT && sk[0]!==(lastK||' ')[0]) head='<li class="dhead hyg">'+(sk==='A'?'신규주문':'지연건 (리오더·RT·품절·확인 필요)')+'</li>'; lastK=sk; if(sk!=='A') head+='<li class="dhead'+(k[0]==='1'&&k.slice(1)<today()?' late':'')+'">'+esc(HYT&&k==='9'?'입고 확인 O · 하이 출고 대상':k==='8'?'품절 · 재고 있으면 O':dName(k))+'</li>'; } }
+    const g=BG?gk(it):'', gl=g?gLbl.get(g):0;
+    if(g){ cls+=' bg bgc'+(gl%4); if(g!==lastG) head+='<li class="bhead bgc'+(gl%4)+'">📦 합배송 묶음 '+gl+' · 상품 '+esc(it.bundleSize)+'개 (같이 포장)'+(gCnt.get(g)<it.bundleSize?' · 이 화면에 '+gCnt.get(g)+'개':'')+'</li>'; const nx=pairs[ix+1]; if(!nx||gk(nx[1])!==g) cls+=' bgend'; }
+    lastG=g;
     if(S.tab==='신규주문') extra+='<span class="chip">'+esc(it.channel)+'</span>';
     if(DL && v==='X'){ extra+='<span class="chip bundle">'+esc(planLabel(it))+'</span>'+(it.eta?'<span class="chip">'+esc(dLabel(it.eta))+' 입고</span>':'');
       if(canOX(it) && !missedToday(it)){ cls+=' wcard'; r=11; }
@@ -3433,7 +3454,7 @@ function renderStaff(){
       acts='<div class="acts"><button class="o" data-act="O" aria-label="있음 O"'+dis+'>O</button><button class="x" data-act="X" aria-label="없음 X"'+dis+'>X</button></div>';
       if(r===1) below='<div class="row"><button class="sm" data-act="release">찾기 취소</button></div>';
     }
-    return head+'<li class="'+cls+'" data-id="'+esc(it.id)+'"><div class="cgrid">'+thumbHtml(it)+'<div class="cinfo"><div class="meta">'+(canSel.has(it.id)?'<label class="sck" aria-label="선택"><input type="checkbox" data-ssel'+(S.ssel.has(it.id)?' checked':'')+'></label>':'')+bundleChip(it)+'<span class="chip qty">수량 '+esc(it.qty)+'</span>'+locChip(it)+(ordT(it)?'<span class="chip">'+esc(ordD(it))+'</span>':'')+extra+'</div><div class="pname">'+esc(it.product)+'</div>'+opt+'</div>'+acts+'</div>'+below+'</li>';
+    return head+'<li class="'+cls+'" data-id="'+esc(it.id)+'"><div class="cgrid">'+thumbHtml(it)+'<div class="cinfo"><div class="meta">'+(canSel.has(it.id)?'<label class="sck" aria-label="선택"><input type="checkbox" data-ssel'+(S.ssel.has(it.id)?' checked':'')+'></label>':'')+bundleChip(it,gl)+'<span class="chip qty">수량 '+esc(it.qty)+'</span>'+locChip(it)+(ordT(it)?'<span class="chip">'+esc(ordD(it))+'</span>':'')+extra+'</div><div class="pname">'+esc(it.product)+'</div>'+opt+'</div>'+acts+'</div>'+below+'</li>';
   }).join('');
   const tools='<div class="stools" data-k="main"><input type="search" id="sQ" placeholder="상품명 검색" aria-label="상품명 검색" value="'+esc(S.sq)+'"><select id="sSort" aria-label="정렬"><option value="base"'+(S.ssort==='base'?' selected':'')+'>기본 순서</option><option value="name"'+(S.ssort==='name'?' selected':'')+'>상품명순</option><option value="qty"'+(S.ssort==='qty'?' selected':'')+'>수량 많은순</option><option value="old"'+(S.ssort==='old'?' selected':'')+'>주문일 오래된순</option><option value="new"'+(S.ssort==='new'?' selected':'')+'>주문일 최신순</option></select></div>';
   const hySeg=HYT?'<div class="seg hyseg" role="group" aria-label="주문 구분">'+[['all','전체',hyN+hyL],['new','신규주문',hyN],['late','지연건',hyL]].map(([k,t,n])=>'<button type="button" data-hyv="'+k+'" aria-pressed="'+(S.hyv===k)+'">'+t+' <span class="n">'+n+'</span></button>').join('')+'</div>':'';
