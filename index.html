@@ -3973,10 +3973,12 @@ async function hyFixPlan(files){
   if(!rows.length) throw new Error('출고일이 적힌 주문을 찾지 못했습니다. 더현대하이 출고현황 파일이 맞는지 확인해 주세요.');
   const days=[...new Set(rows.map(r=>r.d))].sort(), dset=new Set(days);
   const keep=[], move=[], miss=[], noInfo=[];
-  [...S.items.entries()].filter(([id,it])=>isHy(it)&&it.shipped&&dset.has(it.shipDay)).sort((a,b)=>a[0]<b[0]?-1:1).forEach(([id,it])=>{
-    const no=hyNo(oCell(id,'주문번호')); if(no.length<10){ noInfo.push(id); return; }
+  /* 파일 날짜 이후에 출고완료한 주문까지 찾아본다 (예: 12/10 파일만 올려도 오늘 처리한 12/10 출고분을 옮김). '파일에 없음'은 파일 날짜에 처리한 주문만 */
+  const minD=days[0];
+  [...S.items.entries()].filter(([id,it])=>isHy(it)&&it.shipped&&it.shipDay&&it.shipDay>=minD).sort((a,b)=>a[0]<b[0]?-1:1).forEach(([id,it])=>{
+    const inDay=dset.has(it.shipDay), no=hyNo(oCell(id,'주문번호')); if(no.length<10){ if(inDay) noInfo.push(id); return; }
     const c=hyCode(it.product); let r=rows.find(r=>!r.used&&r.no===no&&r.c===c&&r.d===it.shipDay); if(!r) r=rows.find(r=>!r.used&&r.no===no&&r.c===c);
-    if(!r){ miss.push({id,from:it.shipDay}); return; } r.used=true;
+    if(!r){ if(inDay) miss.push({id,from:it.shipDay}); return; } r.used=true;
     (r.d===it.shipDay?keep:move).push({id,from:it.shipDay,to:r.d}); });
   return {days, rows, keep, move, miss, noInfo, notOnSite:rows.filter(r=>!r.used).length};
 }
@@ -3984,7 +3986,7 @@ function hyFixShow(P){
   const amt=l=>won(l.reduce((t,m)=>t+amountOf(m.id,S.items.get(m.id)),0)), md=d=>d.slice(5).replace('-','/');
   const per=P.days.map(d=>md(d)+' '+P.rows.filter(r=>r.d===d).length+'줄').join(' · ');
   const mv={}; P.move.forEach(m=>{ const k=md(m.from)+' → '+md(m.to); (mv[k]=mv[k]||[]).push(m); });
-  $('#hyFixDraft').innerHTML='<b>파일</b> '+esc(per)+'<br>사이트 출고완료('+esc(P.days.map(md).join('·'))+') 중<br>'+
+  $('#hyFixDraft').innerHTML='<b>파일</b> '+esc(per)+'<br>사이트 출고완료('+esc(md(P.days[0]))+' 이후 처리분) 중<br>'+
     '· 날짜 맞음 <b>'+P.keep.length+'건</b> (그대로)<br>'+
     Object.entries(mv).map(([k,l])=>'· <b>'+esc(k)+'</b>로 옮김 <b>'+l.length+'건</b> · 매출 '+amt(l)+'<br>').join('')+
     '· 파일에 없음 → 출고완료 풀고 확인 필요 <b>'+P.miss.length+'건</b>'+(P.miss.length?' · 매출에서 '+amt(P.miss)+' 빠짐':'')+'<br>'+
