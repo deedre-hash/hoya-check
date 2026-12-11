@@ -41,6 +41,8 @@ h2{font-size:15px;margin:0 0 8px;font-weight:700}
 .seg button{border:0;border-radius:0;background:var(--panel);font-weight:600}
 .hyseg{margin:0 0 8px}
 .hyseg button{flex:1;min-height:44px;font-size:15px}
+.chseg{flex-wrap:wrap}
+.chseg button{flex:1 1 22%;min-width:72px;padding:0 4px}
 .seg button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
 .note{background:var(--wait-soft);color:var(--wait);border-radius:8px;padding:9px 12px;font-size:13.5px;font-weight:500}
 .panel{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px}
@@ -3273,7 +3275,7 @@ const esc = v => String(v == null ? '' : v).replace(/[&<>"']/g, c => ({'&':'&amp
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const CH = ['네이버','카카오','더현대하이','쿠팡'];
 const ls = { get(k){ try{ return localStorage.getItem(k) }catch(e){ return null } }, set(k,v){ try{ localStorage.setItem(k,v) }catch(e){} } };
-const S = { sel:new Set(), bEta:'', wday:'all', sq:'', ssort:ls.get('hp_ssort')||'base', hyv:ls.get('hp_hyv')||'all', imgs:{}, assets:null, db:null, user:null, dl:null, isAdmin:false, mode:'staff', name:ls.get('hp_name')||'', cid:ls.get('hp_cid')||'',
+const S = { sel:new Set(), bEta:'', wday:'all', sq:'', ssort:ls.get('hp_ssort')||'base', hyv:ls.get('hp_hyv')||'all', sch:{}, imgs:{}, assets:null, db:null, user:null, dl:null, isAdmin:false, mode:'staff', name:ls.get('hp_name')||'', cid:ls.get('hp_cid')||'',
   items:new Map(), orders:new Map(), cfg:{staff:[],lockMin:10,deadlineAt:0,closedAt:0}, tab:ls.get('hp_tab')||'네이버', atab:'all', draft:null, loaded:false, busy:false };
 if(!S.cid){ S.cid = 'c' + Math.random().toString(36).slice(2,10); ls.set('hp_cid', S.cid); }
 
@@ -3420,7 +3422,13 @@ function renderStaff(){
   let lastK=null;
   const sKey=it=>HYT ? (isLate(it)?'B'+dKey(it):'A') : dKey(it);
   const hyAll=HYT?all.filter(it=>chOf(it)===S.tab):[], hyN=hyAll.filter(it=>!isLate(it)&&view(it)==='pending').length, hyL=hyAll.filter(it=>isLate(it)&&(view(it)==='pending'||(canOX(it)&&!missedToday(it)))).length;
-  const fl=all.filter(it=>chOf(it)===S.tab && (!HYT || S.hyv==='all' || (S.hyv==='late')===isLate(it)) && hitQ(it));
+  /* 신규주문·지연건: 채널별로 골라 보기 */
+  const CHT=S.tab==='지연건'||S.tab==='신규주문', chN=it=>it.channel||'기타';
+  const tAll=CHT?all.filter(it=>chOf(it)===S.tab):[], chList=[...new Set(tAll.map(chN))].filter(c=>c!=='더현대하이').sort((a,b)=>a.localeCompare(b,'ko'));
+  if(CHT && S.sch[S.tab] && !chList.includes(S.sch[S.tab])) S.sch[S.tab]='';
+  const sch=CHT?(S.sch[S.tab]||''):'';
+  const actv=it=>S.tab==='지연건' ? view(it)==='pending' || (canOX(it)&&!missedToday(it)) : view(it)==='pending';
+  const fl=all.filter(it=>chOf(it)===S.tab && (!HYT || S.hyv==='all' || (S.hyv==='late')===isLate(it)) && (!sch || chN(it)===sch) && hitQ(it));
   const canSel=new Set();
   const pairs=fl.map(it=>[DL&&view(it)==='X'?(canOX(it)&&!missedToday(it)?2:9):rank(it),it]);
   /* 기본 순서: 같은 합배송은 붙여서 보여줌 (묶음 안에서 가장 앞 순서 기준) */
@@ -3461,12 +3469,13 @@ function renderStaff(){
   }).join('');
   const tools='<div class="stools" data-k="main"><input type="search" id="sQ" placeholder="상품명 검색" aria-label="상품명 검색" value="'+esc(S.sq)+'"><select id="sSort" aria-label="정렬"><option value="base"'+(S.ssort==='base'?' selected':'')+'>기본 순서</option><option value="name"'+(S.ssort==='name'?' selected':'')+'>상품명순</option><option value="qty"'+(S.ssort==='qty'?' selected':'')+'>수량 많은순</option><option value="old"'+(S.ssort==='old'?' selected':'')+'>주문일 오래된순</option><option value="new"'+(S.ssort==='new'?' selected':'')+'>주문일 최신순</option></select></div>';
   const hySeg=HYT?'<div class="seg hyseg" role="group" aria-label="주문 구분">'+[['all','전체',hyN+hyL],['new','신규주문',hyN],['late','지연건',hyL]].map(([k,t,n])=>'<button type="button" data-hyv="'+k+'" aria-pressed="'+(S.hyv===k)+'">'+t+' <span class="n">'+n+'</span></button>').join('')+'</div>':'';
+  const chSeg=CHT&&chList.length>1?'<div class="seg hyseg chseg" role="group" aria-label="채널 선택">'+[['','전체',tAll.filter(actv).length]].concat(chList.map(c=>[c,c,tAll.filter(it=>chN(it)===c&&actv(it)).length])).map(([k,t,n])=>'<button type="button" data-sch="'+esc(k)+'" aria-pressed="'+(sch===k)+'">'+esc(t)+' <span class="n">'+n+'</span></button>').join('')+'</div>':'';
   [...S.ssel].forEach(id=>{ if(!canSel.has(id)) S.ssel.delete(id); });
   const sn=S.ssel.size, allOn=canSel.size>0 && [...canSel].every(id=>S.ssel.has(id));
   const sbar=canSel.size?'<div class="sbulk'+(sn?'':' off')+'">'+(sn?'<b>'+sn+'개 선택</b>':'<span class="hint">체크하면 한 번에 O/X</span>')+'<label class="sall"><span>'+(q?'검색결과 전체':'전체')+' ('+canSel.size+')</span><input type="checkbox" data-sall'+(allOn?' checked':'')+' aria-label="'+(q?'검색결과 전체 선택':'전체 선택')+'"></label>'+(sn?'<div class="sbtns"><button type="button" class="so" data-sbulk="O">모두 O</button><button type="button" class="sx" data-sbulk="X">모두 X</button><button type="button" class="sm" data-sbulk="clear">해제</button></div>':'')+'</div>':'';
   const body=qCnt(fl.length)+sbar+(list?'<div class="hint" style="margin:0 0 8px">'+(HYT?(S.hyv==='new'?'더현대하이 신규주문입니다. 상품을 찾아서 O(있음) / X(없음)를 누르세요.':S.hyv==='late'?'더현대하이 지연건입니다. 물건이 있으면 O, 없으면 X를 누르세요. X는 다음 날 다시 나옵니다.':'더현대하이 주문 전체입니다. 위는 신규주문, 아래는 지연건입니다.'):DL?'리오더·RT·품절 상품이 있는지 확인해서 O(있음) / X(없음)를 누르세요. X는 다음 날 다시 나옵니다. O는 단품으로 출고됩니다.':'상품을 누르면 다른 직원 화면에 "찾는 중"으로 표시됩니다. 사진을 누르면 크게 보입니다.')+'</div><ul class="cards">'+list+'</ul>'
          :'<div class="empty">'+(!S.loaded?'출고리스트를 불러오는 중입니다…':q?'"'+esc(S.sq)+'"에 맞는 상품이 없습니다.':HYT?(S.hyv==='late'?'하이 지연건이 없습니다.':S.hyv==='new'?'하이 신규주문이 없습니다.':'하이 주문이 없습니다.'):DL?'지연된 주문이 없습니다.':'확인할 상품이 없습니다.')+'</div>');
-  paintStaff(el, tabs, tools, 'main', hySeg+body, hadQ, caret);
+  paintStaff(el, tabs, tools, 'main', hySeg+chSeg+body, hadQ, caret);
 }
 /* 검색칸은 다시 만들지 않는다 (한글 입력이 끊기지 않게) */
 function paintStaff(el, tabs, tools, kind, rest, hadQ, caret){
@@ -3491,6 +3500,7 @@ $('#staff').addEventListener('click', e => {
     return; }
   const nb=e.target.closest('[data-name]'); if(nb){ setName(nb.dataset.name); return; }
   if(e.target.id==='nameOk'){ const v=$('#nameIn').value.trim(); if(v) setName(v); return; }
+  const sc=e.target.closest('[data-sch]'); if(sc){ S.sch[S.tab]=sc.dataset.sch; S.ssel.clear(); renderStaff(); return; }
   const hv=e.target.closest('[data-hyv]'); if(hv){ S.hyv=hv.dataset.hyv; ls.set('hp_hyv',S.hyv); renderStaff(); return; }
   const tb=e.target.closest('[data-tab]'); if(tb){ S.tab=tb.dataset.tab; ls.set('hp_tab',S.tab); renderStaff(); return; }
   const th=e.target.closest('.thumb'); if(th){ const k=th.dataset.key; if(th.dataset.has) openViewer(k); else if(th.tagName==='BUTTON') pickPhoto(k); return; }
