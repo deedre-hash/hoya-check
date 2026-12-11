@@ -3363,6 +3363,8 @@ const act = {
   hyDone: id => guarded(id, d => d.status==='O' && !d.cancelled ? {hyDone:true, hyAt:Date.now()} : null),
   hyUndo: id => guarded(id, d => ({hyDone:false, hyAt:0})),
   undo: id => guarded(id, d => (d.arrived && d.status==='O' && !d.shipped) ? {status:'X', xPlan:d.arrived, rtFrom:d.arrivedFrom||'', arrived:'', arrivedFrom:'', arrivedAt:0, missAt:0, hyDone:false, hyAt:0, lockBy:'', lockAt:0} : ({xPlan:'', rtFrom:'', hyDone:false, hyAt:0, status:'pending', checkedBy:'', checkedAt:0, sentAt:Date.now(), lockBy:'', lockAt:0})),
+  /* 출고완료했던 주문이 새 출고리스트에 또 들어옴: 매장 확인 대기로 다시 보냄 */
+  recheck: id => guarded(id, d => { const m=String(d.memo||''); return {status:'pending', checkedBy:'', checkedAt:0, hyDone:false, hyAt:0, xPlan:'', pickShelf:'', pickBy:'', sentAt:Date.now(), lockBy:'', lockAt:0, memo:(m.includes('출고완료 취소됨')?m:(m?'출고완료 취소됨 · '+m:'출고완료 취소됨')).slice(0,200)}; }),
   pick: (id, sh) => guarded(id, d => d.pickShelf===sh ? {pickShelf:'', pickBy:''} : {pickShelf:sh, pickBy:S.name||'관리자'}),
   sUndo: id => guarded(id, d => {
     if(d.missBy===S.name && (d.missAt||0)>=dayStart() && d.status==='X' && ['rt','reorder','hold','soldout'].includes(d.xPlan)) return {missAt:0, missBy:''};
@@ -3679,7 +3681,7 @@ function showDraft(){
       +'<div>· 이미 있는 주문 '+f.keep.length+'건 → 그대로 둠 (O/X·지연건·메모 유지)</div>'
       +'<div style="color:var(--no)">· <b>파일에서 빠진 주문 '+f.cancel.length+'건 → 출고 전 취소로 이동</b>'+(pulled?' (그중 O 누른 '+pulled+'건은 매대에 다시 진열)':'')+'</div>'+(f.cancel.length?li(f.cancel,1):'')
       +(f.left.length?'<div style="margin-top:4px">· 홈페이지 처리함인데 파일에 또 있는 주문 '+f.left.length+'건 → 송장 못 붙여 안 나간 것. 메모에 "전날 찾아둠" 적음</div>'+li(f.left):'')
-      +(f.back.length?'<div style="margin-top:4px;color:var(--no)">· <b>전날 출고완료했는데 파일에 또 있는 주문 '+f.back.length+'건 → 출고완료 취소하고 주문으로 되돌림</b> (메모에 "출고완료 취소됨" 적음)</div>'+li(f.back):'')
+      +(f.back.length?'<div style="margin-top:4px;color:var(--no)">· <b>전날 출고완료했는데 파일에 또 있는 주문 '+f.back.length+'건 → 출고완료 취소하고 매장 확인 대기로 다시 보냄</b> (메모에 "출고완료 취소됨" 적음)</div>'+li(f.back):'')
       +(f.ship.length?'<div style="margin-top:4px">· 홈페이지 처리함인데 파일에서 빠진 주문 '+f.ship.length+'건 → 출고완료</div>':'')
       +(f.old.length?'<div>· 이미 출고완료·취소한 주문 '+f.old.length+'건이 파일에 아직 있음 → 그대로 둠</div>':'')
       +(f.noNo?'<div>· 주문번호를 모르는 하이 주문 '+f.noNo+'건 → 비교하지 않고 그대로 둠</div>':'')
@@ -3803,7 +3805,7 @@ $('#send').addEventListener('click', async () => {
   const batch=String(now.getFullYear()).slice(2)+p(now.getMonth()+1)+p(now.getDate())+'-'+p(now.getHours())+p(now.getMinutes())+p(now.getSeconds());
   const rows=(f?f.add:d.rows).map((r,i)=>Object.assign({id:batch+'-'+String(i+1).padStart(4,'0')},r));
   try{
-    if(f){ if(f.left.length) await pool(f.left,4,it=>{ const m=String(it.memo||''); return m.includes('전날 찾아둠') ? null : act.memo(it.id, m ? '전날 찾아둠 · '+m : '전날 찾아둠'); }); if(f.cancel.length) await pool(f.cancel.map(it=>it.id),4,id=>act.cancel(id)); if(f.ship.length) await ship(f.ship.map(it=>it.id)); if(f.back.length) await pool(f.back,4,async it=>{ await unship(it.id, it.shipDay, true); const m=String(it.memo||''); if(!m.includes('출고완료 취소됨')) await act.memo(it.id, m ? '출고완료 취소됨 · '+m : '출고완료 취소됨'); }); }
+    if(f){ if(f.left.length) await pool(f.left,4,it=>{ const m=String(it.memo||''); return m.includes('전날 찾아둠') ? null : act.memo(it.id, m ? '전날 찾아둠 · '+m : '전날 찾아둠'); }); if(f.cancel.length) await pool(f.cancel.map(it=>it.id),4,id=>act.cancel(id)); if(f.ship.length) await ship(f.ship.map(it=>it.id)); if(f.back.length) await pool(f.back,4,async it=>{ await unship(it.id, it.shipDay, true); await act.recheck(it.id); }); }
     for(let i=0;i<rows.length;i+=40){ const part={}; rows.slice(i,i+40).forEach(r=>part[r.id]=r.raw); await w(()=>S.db.doc('orders/'+batch+'-c'+(i/40)).set({header:d.header, cols:d.cols, rows:part})); }
     let done=0; const sentAt=Date.now(), day=today();
     await pool(rows,4,async r=>{ await w(()=>S.db.doc('items/'+r.id).set({channel:r.channel, product:r.product, option:r.option, qty:r.qty, bundleNo:r.bundleNo, bundleSize:r.bundleSize, status:'pending', cancelled:r.cancelled, cancelledAt:r.cancelled?sentAt:0, restocked:false, src:d.kind||'sb', hyDone:false, hyAt:0, sentAt, day, lockBy:'', lockAt:0, checkedBy:'', checkedAt:0, ex:!!d.ex})); done++; $('#draft').textContent='매장에 보내는 중… '+done+' / '+rows.length; });
