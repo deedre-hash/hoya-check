@@ -463,6 +463,7 @@ body{padding-bottom:calc(80px + env(safe-area-inset-bottom,0px))}
           <h3 style="margin:4px 0 6px;font-size:15px">일별 출고 · 매출</h3>
           <div class="tw" style="margin-bottom:12px"><table id="mDays" style="min-width:0"></table></div>
           <div id="mIv" class="row" style="margin:0 0 8px;align-items:center"></div>
+          <div id="mBulk" class="row" style="margin:0 0 8px;align-items:center;gap:6px;flex-wrap:wrap"></div>
           <div class="tw"><table id="mTable" class="rt"></table></div>
         </div>
       </div>
@@ -3914,6 +3915,17 @@ async function ship(ids, force){
   }catch(e){ toast('출고완료 처리를 하지 못했습니다. 다시 눌러 주세요.'); }
 }
 /* 출고완료 기록 한 줄의 출고일(=매출 날짜) 바꾸기 */
+/* 여러 건 출고일 한 번에 바꾸기: 날짜 문서별로 한 번씩만 읽고 씀 */
+async function moveShipDays(list, to){
+  const at=Date.parse(to+'T18:00:00+09:00'), days=[...new Set(list.map(x=>x.from))].filter(d=>d!==to), D=new Map();
+  for(const d of days.concat([to])){ const sn=await S.db.doc('shipped/'+d).get(); D.set(d,{x:sn.exists?sn.data():{month:d.slice(0,7)}, rows:Object.assign({}, sn.exists?sn.data().rows:{})}); }
+  const moved=[]; list.forEach(({id,from})=>{ if(from===to) return; const F=D.get(from), r=F&&F.rows[id]; if(!r) return; D.get(to).rows[id]=Object.assign({}, r, {at}); delete F.rows[id]; moved.push({id,from}); });
+  if(!moved.length) return 0;
+  await w(()=>S.db.doc('shipped/'+to).set(Object.assign({}, D.get(to).x, {month:to.slice(0,7), rows:D.get(to).rows})));
+  for(const d of days) await w(()=>S.db.doc('shipped/'+d).set(Object.assign({}, D.get(d).x, {rows:D.get(d).rows})));
+  await pool(moved,4,({id,from})=>{ const it=S.items.get(id); return it&&it.shipped&&it.shipDay===from ? w(()=>S.db.doc('items/'+id).update({shipDay:to, shippedAt:at})) : null; });
+  return moved.length;
+}
 async function moveShipDay(id, from, to){
   const at=Date.parse(to+'T18:00:00+09:00'), rf=S.db.doc('shipped/'+from), rt=S.db.doc('shipped/'+to);
   const [sf,st]=await Promise.all([rf.get(), rt.get()]);
@@ -3961,9 +3973,13 @@ function renderMonth(){
   $('#mIv').innerHTML=(noIv?'<span class="chip no">송장 미등록 '+noIv+'건</span><span class="hint">더현대하이 제외. 송장번호 파일을 올리거나 [입력]을 누르세요.</span>':'<span class="chip ok">송장 모두 등록됨</span><span class="hint">더현대하이 제외</span>')+((noIv||S.mNoIv)?' <button class="sm'+(S.mNoIv?' pri':'')+'" id="mNoIv">'+(S.mNoIv?'전체 보기':'미등록만 보기')+'</button>':'');
   if(S.mNoIv){ for(let i=a.length-1;i>=0;i--) if(!needIv(a[i])) a.splice(i,1); }
   { const tk=r=>r.day+'|'+String(r.at||0).padStart(15,'0')+'|'+r.id, dir=S.msort==='old'?1:-1; a.sort((x,y)=> S.msort==='amt' ? (y.amount||0)-(x.amount||0) : (tk(x)<tk(y)?-dir:tk(x)>tk(y)?dir:0)); }
-  $('#mTable').innerHTML='<thead><tr><th>출고일</th><th>채널</th><th>상품 / 옵션</th><th>수량</th><th>금액</th><th>주문번호</th><th>송장번호</th><th>처리</th></tr></thead><tbody>'+
+  if(!S.msel) S.msel=new Set();
+  { const vis=new Set(a.map(r=>r.id+'|'+r.day)); [...S.msel].forEach(k=>{ if(!vis.has(k)) S.msel.delete(k); }); }
+  const mAll=a.length>0&&a.every(r=>S.msel.has(r.id+'|'+r.day));
+  $('#mBulk').innerHTML=S.msel.size?'<b>선택한 '+S.msel.size+'건</b><span class="hint">출고일을</span><input type="date" id="mBulkDay" value="'+esc(S.mBulkDay||'')+'" style="height:32px"><span class="hint">로</span><button class="sm pri" id="mBulkGo">출고일 변경</button><button class="sm" id="mBulkClr">선택 해제</button>':'<span class="hint">줄 왼쪽 체크칸을 골라 여러 건의 출고일을 한 번에 바꿀 수 있습니다.</span>';
+  $('#mTable').innerHTML='<thead><tr><th><label class="ck"><input type="checkbox" id="mSelAll"'+(mAll?' checked':'')+' aria-label="전체 선택"> 출고일</label></th><th>채널</th><th>상품 / 옵션</th><th>수량</th><th>금액</th><th>주문번호</th><th>송장번호</th><th>처리</th></tr></thead><tbody>'+
     (a.length?a.map(r=>'<tr data-id="'+esc(r.id)+'" data-day="'+esc(r.day)+'">'+
-      '<td data-l="출고일">'+esc(r.day)+'</td>'+
+      '<td data-l="출고일"><label class="ck"><input type="checkbox" data-msel'+(S.msel.has(r.id+'|'+r.day)?' checked':'')+' aria-label="선택"> '+esc(r.day)+'</label></td>'+
       '<td data-l="채널">'+esc(r.channel)+(r.ex?' <span class="chip">예시</span>':'')+'</td>'+
       '<td class="full prod">'+(r.exch&&!r.returned?'<span class="chip wait">교환배송 · 매출 제외</span> ':'')+(r.returned?'<span class="chip no">반품 '+esc(r.returnedAt?(new Date(r.returnedAt).getMonth()+1)+'/'+new Date(r.returnedAt).getDate():'')+'</span> ':'')+'<b>'+esc(r.product)+'</b>'+(r.option?'<br>'+esc(r.option):'')+'</td>'+
       '<td class="num" data-l="수량">'+esc(r.qty)+'</td>'+
@@ -4011,6 +4027,22 @@ async function setInvoice(id, day, iv){
 $('#month').addEventListener('change', e => { if(e.target.value) watchMonth(e.target.value); });
 $('#sortDay').addEventListener('click', () => { S.msort='day'; renderMonth(); });
 $('#sortAmt').addEventListener('click', () => { S.msort='amt'; renderMonth(); });
+$('#mTable').addEventListener('change', e => {
+  if(e.target.id==='mSelAll'){ const on=e.target.checked; document.querySelectorAll('#mTable tbody tr[data-id]').forEach(tr=>{ const k=tr.dataset.id+'|'+tr.dataset.day; on?S.msel.add(k):S.msel.delete(k); }); renderMonth(); return; }
+  if(e.target.matches('[data-msel]')){ const tr=e.target.closest('tr'), k=tr.dataset.id+'|'+tr.dataset.day; e.target.checked?S.msel.add(k):S.msel.delete(k); renderMonth(); }
+});
+$('#mBulk').addEventListener('change', e => { if(e.target.id==='mBulkDay') S.mBulkDay=e.target.value; });
+$('#mBulk').addEventListener('click', async e => {
+  if(e.target.id==='mBulkClr'){ S.msel.clear(); renderMonth(); return; }
+  if(e.target.id!=='mBulkGo') return;
+  const b=e.target, to=$('#mBulkDay').value; S.mBulkDay=to;
+  if(!/^\d{4}-\d\d-\d\d$/.test(to)){ toast('바꿀 날짜를 먼저 골라 주세요.'); return; }
+  const list=[...S.msel].map(k=>{ const i=k.lastIndexOf('|'); return {id:k.slice(0,i), from:k.slice(i+1)}; });
+  if(!arm(b,'한 번 더 누르면 '+list.length+'건을 '+to.slice(5).replace('-','/')+'로')) return;
+  b.disabled=true;
+  try{ const n=await moveShipDays(list,to); S.msel.clear(); toast(n+'건 출고일을 '+to.slice(5).replace('-','/')+'로 바꿨습니다. 매출도 그 날짜로 옮겨졌습니다.'); renderMonth(); }
+  catch(err){ toast('출고일을 바꾸지 못했습니다. 다시 눌러 주세요.'); b.disabled=false; }
+});
 $('#sortOld').addEventListener('click', () => { S.msort='old'; renderMonth(); });
 /* 더현대하이 출고현황 파일로 출고일·매출 날짜 맞추기 (주문번호 + 상품코드) */
 const hyNo=v=>String(v||'').replace(/\D/g,'');
