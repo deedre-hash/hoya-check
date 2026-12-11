@@ -441,7 +441,7 @@ body{padding-bottom:calc(80px + env(safe-area-inset-bottom,0px))}
             <h2 style="margin:0">월별 출고완료</h2>
             <div class="row">
               <input type="month" id="month" aria-label="조회할 달">
-              <div class="seg"><button class="sm" id="sortDay" data-sort="day">날짜순</button><button class="sm" id="sortAmt" data-sort="amt">금액 큰 순</button></div>
+              <div class="seg"><button class="sm" id="sortDay" data-sort="day">최신순</button><button class="sm" id="sortOld" data-sort="old">오래된순</button><button class="sm" id="sortAmt" data-sort="amt">금액 큰 순</button></div>
               <button class="sm pri" id="dlSbIv">오늘 사방넷 송장 송신 파일</button>
               <button class="sm" id="dlMonth">이 달 엑셀 받기</button>
               <button class="sm" id="dlShelfMonth">이 달 매대별 엑셀</button>
@@ -3933,7 +3933,7 @@ function renderMonth(){
   $('#mChF').innerHTML='<span class="hint" style="margin:0">채널</span>'+['', ...chAll].map(c=>'<button class="sm'+((S.mch||'')===c?' pri':'')+'" data-mch="'+esc(c)+'" aria-pressed="'+((S.mch||'')===c)+'">'+(c?esc(c)+' '+all.filter(r=>r.channel===c).length:'전체 '+all.length)+'</button>').join('');
   const a=S.mch?all.filter(r=>r.channel===S.mch):all;
   const aL=a.filter(r=>!r.returned), aR=a.filter(r=>r.returned);   /* 반품은 매출·합계에서 뺀다 */
-  $('#sortDay').setAttribute('aria-pressed',S.msort==='day'); $('#sortAmt').setAttribute('aria-pressed',S.msort==='amt');
+  $('#sortDay').setAttribute('aria-pressed',S.msort!=='amt'&&S.msort!=='old'); $('#sortOld').setAttribute('aria-pressed',S.msort==='old'); $('#sortAmt').setAttribute('aria-pressed',S.msort==='amt');
   $('#mStats').innerHTML=[['출고 건수',aL.length+'건'],['수량 합계',sum(aL,'qty')+'개'],['금액 합계',won(sum(aL,'amount'))]].concat(aR.length?[['반품 (매출에서 뺌)',aR.length+'건 · '+won(sum(aR,'amount'))]]:[]).map(s=>'<div class="stat"><b>'+esc(s[1])+'</b><span>'+s[0]+'</span></div>').join('');
   const zero=a.filter(r=>!r.amount).length;
   $('#mHint').textContent = zero ? '금액을 읽지 못한 '+zero+'건은 0원으로 계산했습니다. 엑셀에 결제금액(또는 판매가) 열이 있는지 확인해 주세요.' : '';
@@ -3944,7 +3944,7 @@ function renderMonth(){
   const ivOf=r=>r.invoice||(S.items.get(r.id)||{}).invoice||'', needIv=r=>r.channel!=='더현대하이' && !r.ex && !ivOf(r), noIv=a.filter(needIv).length;
   $('#mIv').innerHTML=(noIv?'<span class="chip no">송장 미등록 '+noIv+'건</span><span class="hint">더현대하이 제외. 송장번호 파일을 올리거나 [입력]을 누르세요.</span>':'<span class="chip ok">송장 모두 등록됨</span><span class="hint">더현대하이 제외</span>')+((noIv||S.mNoIv)?' <button class="sm'+(S.mNoIv?' pri':'')+'" id="mNoIv">'+(S.mNoIv?'전체 보기':'미등록만 보기')+'</button>':'');
   if(S.mNoIv){ for(let i=a.length-1;i>=0;i--) if(!needIv(a[i])) a.splice(i,1); }
-  a.sort((x,y)=> S.msort==='amt' ? (y.amount||0)-(x.amount||0) : (x.day<y.day?1:x.day>y.day?-1:(x.id<y.id?-1:1)));
+  { const tk=r=>r.day+'|'+String(r.at||0).padStart(15,'0')+'|'+r.id, dir=S.msort==='old'?1:-1; a.sort((x,y)=> S.msort==='amt' ? (y.amount||0)-(x.amount||0) : (tk(x)<tk(y)?-dir:tk(x)>tk(y)?dir:0)); }
   $('#mTable').innerHTML='<thead><tr><th>출고일</th><th>채널</th><th>상품 / 옵션</th><th>수량</th><th>금액</th><th>주문번호</th><th>송장번호</th><th>처리</th></tr></thead><tbody>'+
     (a.length?a.map(r=>'<tr data-id="'+esc(r.id)+'" data-day="'+esc(r.day)+'">'+
       '<td data-l="출고일">'+esc(r.day)+'</td>'+
@@ -3995,6 +3995,7 @@ async function setInvoice(id, day, iv){
 $('#month').addEventListener('change', e => { if(e.target.value) watchMonth(e.target.value); });
 $('#sortDay').addEventListener('click', () => { S.msort='day'; renderMonth(); });
 $('#sortAmt').addEventListener('click', () => { S.msort='amt'; renderMonth(); });
+$('#sortOld').addEventListener('click', () => { S.msort='old'; renderMonth(); });
 /* 더현대하이 출고현황 파일로 출고일·매출 날짜 맞추기 (주문번호 + 상품코드) */
 const hyNo=v=>String(v||'').replace(/\D/g,'');
 const hyCode=p=>codeOf({product:p})||normT(p).replace(/^\[[^\]]*\]\s*/,'').replace(/^폐쇄몰\s*/,'');
