@@ -3781,7 +3781,7 @@ async function readAoa(f){
   const wb=XLSX.read(buf,{type:'array'}); return XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{header:1,raw:false,defval:''});
 }
 $('#cxFile').addEventListener('change', async e => {
-  const f=e.target.files[0], el=$('#cxDraft'); S.cx=null; $('#cxApply').disabled=true; if(!f) return;
+  const f=e.target.files[0], el=$('#cxDraft'); S.cx=null; S.cxRet=null; $('#cxApply').disabled=true; if(!f) return;
   if(!window.XLSX){ toast('엑셀 읽기 도구를 불러오지 못했습니다. 새로고침 후 다시 시도해 주세요.'); return; }
   try{
     el.textContent='읽는 중입니다…';
@@ -3793,22 +3793,34 @@ $('#cxFile').addEventListener('change', async e => {
       if(list.length>1){ const same=list.filter(it=>normT(it.product)===normT(r.product)); if(same.length) list=same; }
       if(!list.length){ miss.push(no); return; }
       list.forEach(it=>{ if(it.cancelled) already.push(it); else if(view(it)==='done') shipped.push(it); else hit.set(it.id,it); }); });
-    const hs=[...hit.values()];
-    S.cx=hs.map(it=>it.id);
+    const hs=[...hit.values()], ret=[...new Map(shipped.filter(it=>!it.returned).map(it=>[it.id,it])).values()];
+    S.cx=hs.map(it=>it.id); S.cxRet=ret.map(it=>it.id);
     el.innerHTML='<b>취소 파일 '+p.rows.length+'줄</b> · 사이트에서 찾은 주문 <b>'+hs.length+'건</b> (지연건 '+hs.filter(delayed).length+' · 그 외 '+hs.filter(it=>!delayed(it)).length+')'
-      +(already.length?' · 이미 취소 '+already.length:'')+(shipped.length?' · <span style="color:var(--no)">이미 출고완료 '+shipped.length+'건 (반품 처리 필요)</span>':'')+(miss.length?' · 사이트에 없는 주문 '+miss.length+'건(무시)':'')
+      +(already.length?' · 이미 취소 '+already.length:'')+(ret.length?' · <span style="color:var(--no)">이미 출고완료 '+ret.length+'건 → 반품으로 표시하고 매출에서 뺌</span>':'')+(shipped.length>ret.length?' · 이미 반품 '+(shipped.length-ret.length):'')+(miss.length?' · 사이트에 없는 주문 '+miss.length+'건(무시)':'')
       +(hs.length?'<ul style="margin:6px 0 0;padding-left:18px">'+hs.slice(0,40).map(it=>'<li>'+esc(it.channel)+' · '+esc(it.product)+' · 수량 '+esc(it.qty)+(delayed(it)?' · <b>지연건</b>':'')+'</li>').join('')+(hs.length>40?'<li>…외 '+(hs.length-40)+'건</li>':'')+'</ul>':'')
-      +(shipped.length?'<div style="margin-top:6px;color:var(--no)">이미 출고완료: '+shipped.map(it=>esc(it.product)).join(', ')+'</div>':'');
-    $('#cxApply').disabled=!hs.length;
+      +(ret.length?'<div style="margin-top:6px;color:var(--no)">반품 처리: '+ret.map(it=>esc(it.channel)+' · '+esc(it.product)+' ('+esc(dLabel(it.shipDay))+' 출고)').join(', ')+'</div>':'');
+    $('#cxApply').disabled=!(hs.length||ret.length);
   }catch(err){ el.textContent='읽지 못했습니다: '+(err.message||err); }
 });
 $('#cxApply').addEventListener('click', async () => {
-  const ids=S.cx||[]; if(!ids.length||!S.db) return;
-  if(!arm($('#cxApply'),'한 번 더 누르면 '+ids.length+'건 취소')) return;
+  const ids=S.cx||[], rets=S.cxRet||[]; if(!(ids.length||rets.length)||!S.db) return;
+  if(!arm($('#cxApply'),'한 번 더 누르면 '+[ids.length?ids.length+'건 취소':'', rets.length?rets.length+'건 반품':''].filter(Boolean).join(' · '))) return;
   $('#cxApply').disabled=true; await pool(ids,4,id=>act.cancel(id));
-  toast(ids.length+'건을 취소로 표시했습니다. 매장 화면에 "취소"가 뜨고 운송장 대상에서 빠집니다.');
-  S.cx=null; $('#cxFile').value=''; $('#cxDraft').textContent='반영했습니다. 다음 취소 파일을 올릴 수 있습니다.';
+  let rn=0; try{ rn=await markReturned(rets); }catch(e){ toast('반품 표시를 하지 못했습니다. 다시 올려 주세요.'); }
+  toast([ids.length?ids.length+'건을 취소로 표시했습니다':'', rn?'출고된 '+rn+'건은 반품으로 표시하고 매출에서 뺐습니다':''].filter(Boolean).join(' · ')+'.');
+  S.cx=null; S.cxRet=null; $('#cxFile').value=''; $('#cxDraft').textContent='반영했습니다. 다음 취소 파일을 올릴 수 있습니다.';
 });
+/* 이미 출고완료된 주문이 취소 파일에 있으면: 출고완료 기록에 반품 표시 → 매출·합계에서 빠짐 */
+async function markReturned(ids){
+  const now=Date.now(), byDay=new Map(); let n=0;
+  ids.forEach(id=>{ const it=S.items.get(id); if(!it||!it.shipped||it.returned) return; const d=it.shipDay; if(!d) return; if(!byDay.has(d)) byDay.set(d,[]); byDay.get(d).push(id); });
+  for(const [d,l] of byDay){ const ref=S.db.doc('shipped/'+d), snap=await ref.get(); if(!snap.exists) continue; const rows=Object.assign({}, snap.data().rows);
+    l.forEach(id=>{ if(rows[id]) rows[id]=Object.assign({}, rows[id], {returned:true, returnedAt:now}); });
+    await w(()=>ref.set({month:snap.data().month, rows}));
+    await pool(l,4,id=>guarded(id,x=>{ const m=String(x.memo||''), why='반품 (취소 파일)'; return {returned:true, returnedAt:now, memo:(m.includes(why)?m:(m?why+' · '+m:why)).slice(0,200)}; }));
+    n+=l.length; }
+  return n;
+}
 $('#filePw').addEventListener('change', () => { if(lastFile && !S.draft) openFile(); });
 $('#sample').addEventListener('click', () => {
   const H=['쇼핑몰명','주문번호','상품명','옵션','수량','수령자','주소','주문상태','결제금액'];
@@ -3884,14 +3896,15 @@ function renderMonth(){
   if(S.mch && !chAll.includes(S.mch)) S.mch='';
   $('#mChF').innerHTML='<span class="hint" style="margin:0">채널</span>'+['', ...chAll].map(c=>'<button class="sm'+((S.mch||'')===c?' pri':'')+'" data-mch="'+esc(c)+'" aria-pressed="'+((S.mch||'')===c)+'">'+(c?esc(c)+' '+all.filter(r=>r.channel===c).length:'전체 '+all.length)+'</button>').join('');
   const a=S.mch?all.filter(r=>r.channel===S.mch):all;
+  const aL=a.filter(r=>!r.returned), aR=a.filter(r=>r.returned);   /* 반품은 매출·합계에서 뺀다 */
   $('#sortDay').setAttribute('aria-pressed',S.msort==='day'); $('#sortAmt').setAttribute('aria-pressed',S.msort==='amt');
-  $('#mStats').innerHTML=[['출고 건수',a.length+'건'],['수량 합계',sum(a,'qty')+'개'],['금액 합계',won(sum(a,'amount'))]].map(s=>'<div class="stat"><b>'+esc(s[1])+'</b><span>'+s[0]+'</span></div>').join('');
+  $('#mStats').innerHTML=[['출고 건수',aL.length+'건'],['수량 합계',sum(aL,'qty')+'개'],['금액 합계',won(sum(aL,'amount'))]].concat(aR.length?[['반품 (매출에서 뺌)',aR.length+'건 · '+won(sum(aR,'amount'))]]:[]).map(s=>'<div class="stat"><b>'+esc(s[1])+'</b><span>'+s[0]+'</span></div>').join('');
   const zero=a.filter(r=>!r.amount).length;
   $('#mHint').textContent = zero ? '금액을 읽지 못한 '+zero+'건은 0원으로 계산했습니다. 엑셀에 결제금액(또는 판매가) 열이 있는지 확인해 주세요.' : '';
   const chans=[...new Set(CH.concat(all.map(r=>r.channel)))];
-  $('#mChan').innerHTML='<thead><tr><th>채널</th><th>건수</th><th>수량</th><th>금액</th></tr></thead><tbody>'+chans.map(c=>{ const l=all.filter(r=>r.channel===c); return '<tr data-mch="'+esc(c)+'" style="cursor:pointer'+(S.mch===c?';background:var(--sel,rgba(80,140,255,.15))':'')+'" title="이 채널만 보기"><td>'+esc(c)+'</td><td class="num">'+l.length+'</td><td class="num">'+sum(l,'qty')+'</td><td class="num"><b>'+won(sum(l,'amount'))+'</b></td></tr>'; }).join('')+'</tbody>';
+  $('#mChan').innerHTML='<thead><tr><th>채널</th><th>건수</th><th>수량</th><th>금액</th></tr></thead><tbody>'+chans.map(c=>{ const l=all.filter(r=>r.channel===c&&!r.returned); return '<tr data-mch="'+esc(c)+'" style="cursor:pointer'+(S.mch===c?';background:var(--sel,rgba(80,140,255,.15))':'')+'" title="이 채널만 보기"><td>'+esc(c)+'</td><td class="num">'+l.length+'</td><td class="num">'+sum(l,'qty')+'</td><td class="num"><b>'+won(sum(l,'amount'))+'</b></td></tr>'; }).join('')+'</tbody>';
   const days=[...new Set(a.map(r=>r.day))].sort().reverse();
-  $('#mDays').innerHTML='<thead><tr><th>날짜</th><th>건수</th><th>수량</th><th>매출</th><th>받기</th></tr></thead><tbody>'+(days.length?days.map(d=>{ const l=a.filter(r=>r.day===d); return '<tr><td>'+esc(dLabel(d))+'</td><td class="num">'+l.length+'</td><td class="num">'+sum(l,'qty')+'</td><td class="num"><b>'+won(sum(l,'amount'))+'</b></td><td><div class="row"><button class="sm" data-dshelf="'+esc(d)+'">매대별 엑셀</button><button class="sm" data-dsb="'+esc(d)+'">사방넷 송장 파일</button></div></td></tr>'; }).join(''):'<tr><td colspan="5"><div class="empty">'+(S.mch?esc(S.mch)+' 채널은 ':'')+'이 달 출고완료가 없습니다.</div></td></tr>')+'</tbody>';
+  $('#mDays').innerHTML='<thead><tr><th>날짜</th><th>건수</th><th>수량</th><th>매출</th><th>받기</th></tr></thead><tbody>'+(days.length?days.map(d=>{ const l=aL.filter(r=>r.day===d); return '<tr><td>'+esc(dLabel(d))+'</td><td class="num">'+l.length+'</td><td class="num">'+sum(l,'qty')+'</td><td class="num"><b>'+won(sum(l,'amount'))+'</b></td><td><div class="row"><button class="sm" data-dshelf="'+esc(d)+'">매대별 엑셀</button><button class="sm" data-dsb="'+esc(d)+'">사방넷 송장 파일</button></div></td></tr>'; }).join(''):'<tr><td colspan="5"><div class="empty">'+(S.mch?esc(S.mch)+' 채널은 ':'')+'이 달 출고완료가 없습니다.</div></td></tr>')+'</tbody>';
   const ivOf=r=>r.invoice||(S.items.get(r.id)||{}).invoice||'', needIv=r=>r.channel!=='더현대하이' && !r.ex && !ivOf(r), noIv=a.filter(needIv).length;
   $('#mIv').innerHTML=(noIv?'<span class="chip no">송장 미등록 '+noIv+'건</span><span class="hint">더현대하이 제외. 송장번호 파일을 올리거나 [입력]을 누르세요.</span>':'<span class="chip ok">송장 모두 등록됨</span><span class="hint">더현대하이 제외</span>')+((noIv||S.mNoIv)?' <button class="sm'+(S.mNoIv?' pri':'')+'" id="mNoIv">'+(S.mNoIv?'전체 보기':'미등록만 보기')+'</button>':'');
   if(S.mNoIv){ for(let i=a.length-1;i>=0;i--) if(!needIv(a[i])) a.splice(i,1); }
@@ -3900,9 +3913,9 @@ function renderMonth(){
     (a.length?a.map(r=>'<tr data-id="'+esc(r.id)+'" data-day="'+esc(r.day)+'">'+
       '<td data-l="출고일">'+esc(r.day)+'</td>'+
       '<td data-l="채널">'+esc(r.channel)+(r.ex?' <span class="chip">예시</span>':'')+'</td>'+
-      '<td class="full prod"><b>'+esc(r.product)+'</b>'+(r.option?'<br>'+esc(r.option):'')+'</td>'+
+      '<td class="full prod">'+(r.returned?'<span class="chip no">반품 '+esc(r.returnedAt?(new Date(r.returnedAt).getMonth()+1)+'/'+new Date(r.returnedAt).getDate():'')+'</span> ':'')+'<b>'+esc(r.product)+'</b>'+(r.option?'<br>'+esc(r.option):'')+'</td>'+
       '<td class="num" data-l="수량">'+esc(r.qty)+'</td>'+
-      '<td class="num" data-l="금액">'+won(r.amount)+'</td>'+
+      '<td class="num" data-l="금액">'+(r.returned?'<s>'+won(r.amount)+'</s>':won(r.amount))+'</td>'+
       '<td class="full" data-l="주문번호">'+esc(r.orderNo)+'</td>'+
       '<td class="full" data-l="송장번호">'+(S.ivEdit===r.id
         ? '<div class="row"><input type="text" inputmode="numeric" data-ivin value="'+esc(S.ivDraft!=null?S.ivDraft:ivOf(r))+'" placeholder="송장번호" style="width:150px" aria-label="송장번호"><button class="sm pri" data-a="ivSave">저장</button>'+(ivOf(r)?'<button class="sm bx" data-a="ivDel">지우기</button>':'')+'<button class="sm" data-a="ivCancel">닫기</button></div>'
@@ -4055,8 +4068,8 @@ $('#dlShelfMonth').addEventListener('click', () => {
 const PUNCH=['네이버','카카오','더현대하이'];   // EPMA로 펀칭하는 채널
 S.allShip=[]; S.sales={}; S.smonth=today().slice(0,7);
 const sumOf=(l,k)=>l.reduce((t,r)=>t+(Number(r[k])||0),0);
-function salesRows(m){ return S.allShip.filter(r=>r.month===m); }
-function salesAmt(d,c){ return sumOf(S.allShip.filter(r=>r.day===d && r.channel===c),'amount'); }
+function salesRows(m){ return S.allShip.filter(r=>r.month===m && !r.returned); }   /* 반품은 매출에서 뺀다 */
+function salesAmt(d,c){ return sumOf(S.allShip.filter(r=>r.day===d && r.channel===c && !r.returned),'amount'); }
 function punchState(m,d,c,amt){ if(!PUNCH.includes(c)) return 'na'; const p=(S.sales[m]||{})[d+'|'+c]; if(!p) return 'todo'; return p.amount===amt ? 'done' : 'changed'; }
 async function setPunch(key, val){
   if(!adminOk()) return;
@@ -4078,7 +4091,8 @@ function renderSales(){
   $('#sStats').innerHTML=[['매출 합계',won(sumOf(a,'amount')),''],['출고 건수',a.length+'건',''],['펀칭 완료',won(pDone),'ok'],['펀칭 남음',won(pLeft),pLeft?'wait':'']]
     .map(s=>'<div class="stat '+s[2]+'"><b>'+esc(s[1])+'</b><span>'+s[0]+'</span></div>').join('');
   const zero=a.filter(r=>!r.amount).length;
-  $('#sHint').textContent=[zero?'금액을 읽지 못한 '+zero+'건은 0원으로 계산했습니다.':'', nChg?'펀칭 후 금액이 바뀐 칸이 '+nChg+'개 있습니다. 아래 일별 표에서 확인하세요.':'', '쿠팡은 EPMA 펀칭 대상이 아니라서 펀칭 체크 칸이 없습니다.'].filter(Boolean).join(' ');
+  const ret=S.allShip.filter(r=>r.month===m && r.returned);
+  $('#sHint').textContent=[ret.length?'반품 '+ret.length+'건 · '+won(sumOf(ret,'amount'))+'은 매출에서 뺐습니다.':'', zero?'금액을 읽지 못한 '+zero+'건은 0원으로 계산했습니다.':'', nChg?'펀칭 후 금액이 바뀐 칸이 '+nChg+'개 있습니다. 아래 일별 표에서 확인하세요.':'', '쿠팡은 EPMA 펀칭 대상이 아니라서 펀칭 체크 칸이 없습니다.'].filter(Boolean).join(' ');
   $('#sChan').innerHTML='<thead><tr><th>채널</th><th>건수</th><th>수량</th><th>매출</th><th>펀칭 완료</th><th>펀칭 남음</th></tr></thead><tbody>'+
     chans.map(c=>{ const l=a.filter(r=>r.channel===c), na=!PUNCH.includes(c);
       return '<tr><td class="full"><b>'+esc(c)+'</b></td><td class="num" data-l="건수">'+l.length+'</td><td class="num" data-l="수량">'+sumOf(l,'qty')+'</td><td class="num full" data-l="매출"><b>'+won(sumOf(l,'amount'))+'</b></td>'+
