@@ -3383,7 +3383,7 @@ async function guarded(id, fn){
 }
 function otherLock(d){ const o=d.lockBy || ''; return o && o!==S.name ? o : ''; }
 const act = {
-  claim: id => guarded(id, d => { if(d.status!=='pending'||d.cancelled){ toast('이미 처리된 상품입니다.'); return; } const o=otherLock(d); if(o){ toast(o+' 님이 찾는 중입니다.'); return; } if(d.lockBy===S.name && lockOwner(d)) return; return {lockBy:S.name, lockAt:Date.now()}; }),
+  claim: id => guarded(id, d => { const wk=d.status==='X' && ['rt','reorder','hold','soldout'].includes(d.xPlan); if((d.status!=='pending'&&!wk)||d.cancelled){ toast('이미 처리된 상품입니다.'); return; } const o=otherLock(d); if(o){ toast(o+' 님이 찾는 중입니다.'); return; } if(d.lockBy===S.name && lockOwner(d)) return; return {lockBy:S.name, lockAt:Date.now()}; }),
   unlock: id => guarded(id, d => d.lockBy ? {lockBy:'', lockAt:0} : null),
   release: id => guarded(id, d => d.lockBy===S.name ? {lockBy:'', lockAt:0} : null),
   decide: (id, v, admin) => guarded(id, d => {
@@ -3404,7 +3404,7 @@ const act = {
   notify: id => guarded(id, d => ({delayNotified:!d.delayNotified})),
   notified: id => guarded(id, d => d.delayNotified ? null : {delayNotified:true}),
   wO: id => guarded(id, d => (d.status==='X' && ['rt','reorder','hold','soldout'].includes(d.xPlan)) ? {status:'O', arrived:d.xPlan, arrivedFrom:d.rtFrom||'', arrivedAt:Date.now(), firstSentAt:d.firstSentAt||d.sentAt, xPlan:'', origBundle:d.origBundle||d.bundleSize||1, bundleSize:1, lockBy:'', lockAt:0, checkedBy:S.name||'관리자', checkedAt:Date.now(), missAt:0, missBy:''} : (toast('이미 처리된 상품입니다.'), null)),
-  wX: id => guarded(id, d => (d.status==='X' && ['rt','reorder','hold','soldout'].includes(d.xPlan)) ? {missAt:Date.now(), missBy:S.name||'관리자'} : null),
+  wX: id => guarded(id, d => (d.status==='X' && ['rt','reorder','hold','soldout'].includes(d.xPlan)) ? {missAt:Date.now(), missBy:S.name||'관리자', lockBy:'', lockAt:0} : null),
   arrive: id => guarded(id, d => (d.status==='X' && (d.xPlan==='rt'||d.xPlan==='reorder')) ? {status:'pending', arrived:d.xPlan, arrivedFrom:d.rtFrom||'', arrivedAt:Date.now(), firstSentAt:d.firstSentAt||d.sentAt, sentAt:Date.now(), xPlan:'', origBundle:d.origBundle||d.bundleSize||1, bundleSize:1, lockBy:'', lockAt:0, checkedBy:'', checkedAt:0} : null),
   hyDone: id => guarded(id, d => d.status==='O' && !d.cancelled ? {hyDone:true, hyAt:Date.now()} : null),
   hyUndo: id => guarded(id, d => ({hyDone:false, hyAt:0})),
@@ -3499,7 +3499,7 @@ function renderStaff(){
     if(r===0){ cls+=' restock'; extra+='<span class="chip cancel">취소</span>'; below='<div class="row"><span class="hint" style="flex:1">주문이 취소되었습니다. 꺼낸 상품을 다시 진열해 주세요.</span><button data-act="restock">다시 진열함</button></div>'; }
     else if(r===5){ cls+=' done'; extra+='<span class="chip cancel">취소</span>'; }
     else if(r===10||r===12){ below=it.memo?'<div class="hint">메모: '+esc(it.memo)+'</div>':''; }
-    else if(r===11){ canSel.add(it.id); acts='<div class="acts"><button class="o" data-act="wO" aria-label="입고됨 O">O</button><button class="x" data-act="wX" aria-label="아직 없음 X">X</button></div>'; below=it.memo?'<div class="hint">메모: '+esc(it.memo)+'</div>':''; }
+    else if(r===11){ const wl=o&&o!==S.name, wd=wl?' disabled':''; if(o===S.name){ cls+=' mine'; extra+='<span class="chip find">내가 찾는 중</span>'; } else if(wl){ cls+=' locked'; extra+='<span class="chip find">'+esc(o)+' 찾는 중</span>'; } if(!wl) canSel.add(it.id); acts='<div class="acts"><button class="o" data-act="wO" aria-label="입고됨 O"'+wd+'>O</button><button class="x" data-act="wX" aria-label="아직 없음 X"'+wd+'>X</button></div>'; below=(it.memo?'<div class="hint">메모: '+esc(it.memo)+'</div>':'')+(o===S.name?'<div class="row"><button class="sm" data-act="release">찾기 취소</button></div>':''); }
     else if(r===4){ cls+=' done'; extra+= it.status==='O' ? '<span class="chip ok">O 완료</span>' : '<span class="chip no">X 완료</span>'; }
     else {
       if(r===1){ cls+=' mine'; extra+='<span class="chip find">내가 찾는 중</span>'; }
@@ -3550,7 +3550,7 @@ $('#staff').addEventListener('click', e => {
   const card=e.target.closest('.card'); if(!card||!S.db||card.classList.contains('wait')) return;
   const id=card.dataset.id, b=e.target.closest('button');
   if(b){ if(b.disabled) return; const a=b.dataset.act; if(a==='O'||a==='X') act.decide(id,a,false); else if(a==='pick') act.pick(id,b.dataset.sh); else if(act[a]) act[a](id); return; }
-  if(!card.classList.contains('done') && !card.classList.contains('restock') && !card.classList.contains('mine') && !card.classList.contains('wcard')) act.claim(id);
+  if(!card.classList.contains('done') && !card.classList.contains('restock') && !card.classList.contains('mine')) act.claim(id);
 });
 $('#aQ').addEventListener('input', e => { S.aq=e.target.value; renderAdmin(); });
 $('#staff').addEventListener('input', e => { if(e.target.id==='sQ'){ S.sq=e.target.value; if(S.ime||e.isComposing) return; renderStaff(); } });
