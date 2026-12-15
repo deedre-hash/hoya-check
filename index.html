@@ -3463,15 +3463,19 @@ function renderStaff(){
   const cmp = S.ssort==='name' ? (a,b)=>String(a.product).localeCompare(String(b.product),'ko') : S.ssort==='qty' ? (a,b)=>(b.qty||0)-(a.qty||0) : S.ssort==='old' ? (a,b)=>ordT(a)-ordT(b) : S.ssort==='new' ? (a,b)=>ordT(b)-ordT(a) : ()=>0;
   const HYT=S.tab==='더현대하이', DL=S.tab==='지연건'||HYT;
   let lastK=null;
-  const sKey=it=>HYT ? (isLate(it)?'B'+dKey(it):'A') : dKey(it);
-  const hyAll=HYT?all.filter(it=>chOf(it)===S.tab):[], hyN=hyAll.filter(it=>!isLate(it)&&view(it)==='pending').length, hyL=hyAll.filter(it=>isLate(it)&&(view(it)==='pending'||(canOX(it)&&!missedToday(it)))).length;
+  /* 더현대하이: 신규+지연을 '주문건' 하나로, '출고마감일 긴급' = 오늘 기준 지연건 + 출고마감일이 오늘(또는 지난) 주문 */
+  if(HYT && S.hyv!=='urgent') S.hyv='all';
+  if(HYT && !(S.orders&&S.orders.size) && typeof startWbData==='function') startWbData();
+  const sKey=it=>HYT ? 'A' : dKey(it);
+  const hyAct=it=>view(it)==='pending'||(canOX(it)&&!missedToday(it));
+  const hyAll=HYT?all.filter(it=>chOf(it)===S.tab):[], hyN=hyAll.filter(hyAct).length, hyU=hyAll.filter(it=>hyUrgent(it)&&hyAct(it)).length;
   /* 신규주문·지연건: 채널별로 골라 보기 */
   const CHT=S.tab==='지연건'||S.tab==='신규주문', chN=it=>it.channel||'기타';
   const tAll=CHT?all.filter(it=>chOf(it)===S.tab):[], chList=[...new Set(tAll.map(chN))].filter(c=>c!=='더현대하이').sort((a,b)=>a.localeCompare(b,'ko'));
   if(CHT && S.sch[S.tab] && !chList.includes(S.sch[S.tab])) S.sch[S.tab]='';
   const sch=CHT?(S.sch[S.tab]||''):'';
   const actv=it=>S.tab==='지연건' ? view(it)==='pending' || (canOX(it)&&!missedToday(it)) : view(it)==='pending';
-  const fl=all.filter(it=>chOf(it)===S.tab && (!HYT || S.hyv==='all' || (S.hyv==='late')===isLate(it)) && (!sch || chN(it)===sch) && hitQ(it));
+  const fl=all.filter(it=>chOf(it)===S.tab && (!HYT || S.hyv!=='urgent' || hyUrgent(it)) && (!sch || chN(it)===sch) && hitQ(it));
   const canSel=new Set();
   const pairs=fl.map(it=>[DL&&view(it)==='X'?(canOX(it)&&!missedToday(it)?2:9):rank(it),it]);
   /* 기본 순서: 같은 합배송은 붙여서 보여줌 (묶음 안에서 가장 앞 순서 기준) */
@@ -3491,6 +3495,7 @@ function renderStaff(){
     if(g){ cls+=' bg bgc'+(gl%4); if(g!==lastG) head+='<li class="bhead bgc'+(gl%4)+'">📦 합배송 묶음 '+gl+' · 상품 '+esc(bSize(it))+'개 (같이 포장)'+(gCnt.get(g)<bSize(it)?' · 이 화면에 '+gCnt.get(g)+'개':'')+'</li>'; const nx=pairs[ix+1]; if(!nx||gk(nx[1])!==g) cls+=' bgend'; }
     lastG=g;
     if(S.tab==='신규주문') extra+='<span class="chip">'+esc(it.channel)+'</span>';
+    if(HYT){ const dd=hyDue(it); if(dd) extra+='<span class="chip'+(dd<=today()?' no':'')+'">출고마감 '+esc(dd.slice(5).replace('-','/'))+(dd<today()?' 지남':dd===today()?' 오늘':'')+'</span>'; if(isLate(it)) extra+='<span class="chip unc">지연</span>'; }
     if(DL && v==='X'){ extra+='<span class="chip bundle">'+esc(planLabel(it))+'</span>'+(it.eta?'<span class="chip">'+esc(dLabel(it.eta))+' 입고</span>':'');
       if(canOX(it) && !missedToday(it)){ cls+=' wcard'; r=11; }
       else { cls+=' done wait'; if(canOX(it)) extra+='<span class="chip no">오늘 X · '+esc(it.missBy||'')+'</span>'; r=10; } }
@@ -3511,13 +3516,13 @@ function renderStaff(){
     return head+'<li class="'+cls+'" data-id="'+esc(it.id)+'"><div class="cgrid">'+thumbHtml(it)+'<div class="cinfo"><div class="meta">'+(canSel.has(it.id)?'<label class="sck" aria-label="선택"><input type="checkbox" data-ssel'+(S.ssel.has(it.id)?' checked':'')+'></label>':'')+bundleChip(it,gl)+'<span class="chip qty">수량 '+esc(it.qty)+'</span>'+locChip(it)+(ordT(it)?'<span class="chip">'+esc(ordD(it))+'</span>':'')+extra+'</div><div class="pname">'+esc(it.product)+'</div>'+opt+'</div>'+acts+'</div>'+below+'</li>';
   }).join('');
   const tools='<div class="stools" data-k="main"><input type="search" id="sQ" placeholder="상품명 검색" aria-label="상품명 검색" value="'+esc(S.sq)+'"><select id="sSort" aria-label="정렬"><option value="base"'+(S.ssort==='base'?' selected':'')+'>기본 순서</option><option value="name"'+(S.ssort==='name'?' selected':'')+'>상품명순</option><option value="qty"'+(S.ssort==='qty'?' selected':'')+'>수량 많은순</option><option value="old"'+(S.ssort==='old'?' selected':'')+'>주문일 오래된순</option><option value="new"'+(S.ssort==='new'?' selected':'')+'>주문일 최신순</option></select></div>';
-  const hySeg=HYT?'<div class="seg hyseg" role="group" aria-label="주문 구분">'+[['all','전체',hyN+hyL],['new','신규주문',hyN],['late','지연건',hyL]].map(([k,t,n])=>'<button type="button" data-hyv="'+k+'" aria-pressed="'+(S.hyv===k)+'">'+t+' <span class="n">'+n+'</span></button>').join('')+'</div>':'';
+  const hySeg=HYT?'<div class="seg hyseg" role="group" aria-label="주문 구분">'+[['all','주문건',hyN],['urgent','출고마감일 긴급',hyU]].map(([k,t,n])=>'<button type="button" data-hyv="'+k+'" aria-pressed="'+(S.hyv===k)+'">'+t+' <span class="n">'+n+'</span></button>').join('')+'</div>':'';
   const chSeg=CHT&&chList.length>1?'<div class="seg hyseg chseg" role="group" aria-label="채널 선택">'+[['','전체',tAll.filter(actv).length]].concat(chList.map(c=>[c,c,tAll.filter(it=>chN(it)===c&&actv(it)).length])).map(([k,t,n])=>'<button type="button" data-sch="'+esc(k)+'" aria-pressed="'+(sch===k)+'">'+esc(t)+' <span class="n">'+n+'</span></button>').join('')+'</div>':'';
   [...S.ssel].forEach(id=>{ if(!canSel.has(id)) S.ssel.delete(id); });
   const sn=S.ssel.size, allOn=canSel.size>0 && [...canSel].every(id=>S.ssel.has(id));
   const sbar=canSel.size?'<div class="sbulk'+(sn?'':' off')+'">'+(sn?'<b>'+sn+'개 선택</b>':'<span class="hint">체크하면 한 번에 O/X</span>')+'<label class="sall"><span>'+(q?'검색결과 전체':'전체')+' ('+canSel.size+')</span><input type="checkbox" data-sall'+(allOn?' checked':'')+' aria-label="'+(q?'검색결과 전체 선택':'전체 선택')+'"></label>'+(sn?'<div class="sbtns"><button type="button" class="so" data-sbulk="O">모두 O</button><button type="button" class="sx" data-sbulk="X">모두 X</button><button type="button" class="sm" data-sbulk="clear">해제</button></div>':'')+'</div>':'';
-  const body=qCnt(fl.length)+sbar+(list?'<div class="hint" style="margin:0 0 8px">'+(HYT?(S.hyv==='new'?'더현대하이 신규주문입니다. 상품을 찾아서 O(있음) / X(없음)를 누르세요.':S.hyv==='late'?'더현대하이 지연건입니다. 물건이 있으면 O, 없으면 X를 누르세요. X는 다음 날 다시 나옵니다.':'더현대하이 주문 전체입니다. 위는 신규주문, 아래는 지연건입니다.'):DL?'리오더·RT·품절 상품이 있는지 확인해서 O(있음) / X(없음)를 누르세요. X는 다음 날 다시 나옵니다. O는 단품으로 출고됩니다.':'상품을 누르면 다른 직원 화면에 "찾는 중"으로 표시됩니다. 사진을 누르면 크게 보입니다.')+'</div><ul class="cards">'+list+'</ul>'
-         :'<div class="empty">'+(!S.loaded?'출고리스트를 불러오는 중입니다…':q?'"'+esc(S.sq)+'"에 맞는 상품이 없습니다.':HYT?(S.hyv==='late'?'하이 지연건이 없습니다.':S.hyv==='new'?'하이 신규주문이 없습니다.':'하이 주문이 없습니다.'):DL?'지연된 주문이 없습니다.':'확인할 상품이 없습니다.')+'</div>');
+  const body=qCnt(fl.length)+sbar+(list?'<div class="hint" style="margin:0 0 8px">'+(HYT?(S.hyv==='urgent'?'오늘('+esc(today().slice(5).replace('-','/'))+') 기준 지연건 + 출고마감일이 오늘이거나 지난 주문입니다. 먼저 찾아서 O(있음) / X(없음)를 누르세요.':'더현대하이 주문건입니다 (신규+지연 합침). 상품을 찾아서 O(있음) / X(없음)를 누르세요. 지연건은 [지연] 표시가 붙습니다.'):DL?'리오더·RT·품절 상품이 있는지 확인해서 O(있음) / X(없음)를 누르세요. X는 다음 날 다시 나옵니다. O는 단품으로 출고됩니다.':'상품을 누르면 다른 직원 화면에 "찾는 중"으로 표시됩니다. 사진을 누르면 크게 보입니다.')+'</div><ul class="cards">'+list+'</ul>'
+         :'<div class="empty">'+(!S.loaded?'출고리스트를 불러오는 중입니다…':q?'"'+esc(S.sq)+'"에 맞는 상품이 없습니다.':HYT?(S.hyv==='urgent'?'오늘 출고마감 긴급 주문이 없습니다.':'하이 주문이 없습니다.'):DL?'지연된 주문이 없습니다.':'확인할 상품이 없습니다.')+'</div>');
   paintStaff(el, tabs, tools, 'main', hySeg+chSeg+body, hadQ, caret);
 }
 /* 검색칸은 다시 만들지 않는다 (한글 입력이 끊기지 않게) */
@@ -4408,6 +4413,8 @@ const dayStart=()=>{ const t=new Date(); t.setHours(0,0,0,0); return t.getTime()
 const canOX = it => view(it)==='X' && ['rt','reorder','hold','soldout'].includes(it.xPlan);
 const missedToday = it => (it.missAt||0) >= dayStart();
 const isLate = it => delayed(it) || (!!it.arrived && view(it)==='O');
+const hyDue = it => { const m=String(oCell(it.id,'출고마감일')||'').match(/^(\d{4})-?(\d{2})-?(\d{2})/); return m?m[1]+'-'+m[2]+'-'+m[3]:''; };
+const hyUrgent = it => isLate(it) || (!!hyDue(it) && hyDue(it)<=today());
 const staffGrp = it => isHy(it) ? '더현대하이' : isLate(it) ? '지연건' : '신규주문';
 const grpOf = it => delayed(it) ? '지연건' : isHy(it) ? '더현대하이' : '신규주문';
 const WD='일월화수목금토';
