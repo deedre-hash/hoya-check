@@ -3475,7 +3475,7 @@ function renderStaff(){
   if(CHT && S.sch[S.tab] && !chList.includes(S.sch[S.tab])) S.sch[S.tab]='';
   const sch=CHT?(S.sch[S.tab]||''):'';
   const actv=it=>S.tab==='지연건' ? view(it)==='pending' || (canOX(it)&&!missedToday(it)) : view(it)==='pending';
-  const fl=all.filter(it=>chOf(it)===S.tab && (!HYT || S.hyv!=='urgent' || hyUrgent(it)) && (!sch || chN(it)===sch) && hitQ(it));
+  const fl=all.filter(it=>chOf(it)===S.tab && (!HYT || view(it)!=='done') && (!HYT || S.hyv!=='urgent' || hyUrgent(it)) && (!sch || chN(it)===sch) && hitQ(it));
   const canSel=new Set();
   const pairs=fl.map(it=>[DL&&view(it)==='X'?(canOX(it)&&!missedToday(it)?2:9):rank(it),it]);
   /* 기본 순서: 같은 합배송은 붙여서 보여줌 (묶음 안에서 가장 앞 순서 기준) */
