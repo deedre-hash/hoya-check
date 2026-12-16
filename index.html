@@ -4080,7 +4080,7 @@ async function hyFixPlan(files){
     const ci={no:i('주문번호'),p:i('상품명'),q:i('주문수량'),d:i('출고일'),a:i('주문금액'),g:i('구분')};
     if(ci.no<0||ci.p<0||ci.d<0) throw new Error(f.name+': 주문번호·상품명·출고일 칸을 찾지 못했습니다.');
     a.slice(1).forEach(r=>{ const no=hyNo(r[ci.no]), d=String(r[ci.d]||'').trim().slice(0,10); if(no.length<10||!/^\d{4}-\d\d-\d\d$/.test(d)) return;
-      rows.push({no,d,c:hyCode(r[ci.p]),q:Number(r[ci.q])||1,amt:Number(String(r[ci.a]||'').replace(/[^\d.-]/g,''))||0,ex:ci.g>=0&&String(r[ci.g]||'').trim()==='교환배송',used:false}); }); }
+      rows.push({no,d,p:String(r[ci.p]||'').trim(),c:hyCode(r[ci.p]),q:Number(r[ci.q])||1,amt:Number(String(r[ci.a]||'').replace(/[^\d.-]/g,''))||0,ex:ci.g>=0&&String(r[ci.g]||'').trim()==='교환배송',used:false}); }); }
   if(!rows.length) throw new Error('출고일이 적힌 주문을 찾지 못했습니다. 더현대하이 출고현황 파일이 맞는지 확인해 주세요.');
   const days=[...new Set(rows.map(r=>r.d))].sort(), dset=new Set(days);
   const keep=[], move=[], miss=[], noInfo=[];
@@ -4097,7 +4097,20 @@ async function hyFixPlan(files){
     const no=hyNo(oCell(id,'주문번호')); if(no.length<10) return;
     const c=hyCode(it.product); const r=rows.find(r=>!r.used&&r.no===no&&r.c===c); if(!r) return; r.used=true;
     shipNew.push({id,to:r.d,ex:r.ex,was:view(it)}); });
-  return {days, rows, keep, move, miss, noInfo, shipNew, notOnSite:rows.filter(r=>!r.used).length};
+  /* 상품명이 달라 코드로 못 맞춘 경우: 같은 주문번호에 안 맞은 상품 1개 · 파일 줄 1개면 그걸로 맞춤 */
+  { const left=new Map(); [...S.items.entries()].filter(([id,it])=>isHy(it)&&!it.shipped&&!it.cancelled&&!shipNew.some(m=>m.id===id)).forEach(([id,it])=>{ const no=hyNo(oCell(id,'주문번호')); if(no.length<10) return; (left.get(no)||left.set(no,[]).get(no)).push([id,it]); });
+    left.forEach((l,no)=>{ const rs=rows.filter(r=>!r.used&&r.no===no&&!r.ex); if(l.length===1&&rs.length===1){ rs[0].used=true; shipNew.push({id:l[0][0],to:rs[0].d,ex:false,was:view(l[0][1])}); } }); }
+  /* 사이트에 주문번호 자체가 없는 줄(주문 수집 안 된 것) → 파일 내용으로 출고완료 기록을 만들어 매출에 넣음 */
+  const known=new Set(); S.items.forEach((it,id)=>{ if(isHy(it)){ const n=hyNo(oCell(id,'주문번호')); if(n) known.add(n); } });
+  (S.ship||[]).forEach(r=>{ if(r.channel==='더현대하이' && !r.fileOnly){ const n=hyNo(r.orderNo); if(n) known.add(n); } });
+  const fileOnly=[], seq={};
+  rows.forEach(r=>{ if(r.used||known.has(r.no)) return; const k=r.no+'-'+String(r.c).replace(/[^0-9A-Za-z]/g,'').slice(0,20); seq[k]=(seq[k]||0)+1; r.used=true;
+    fileOnly.push({id:'hyf-'+k+'-'+seq[k], to:r.d, no:r.no, product:r.p, qty:r.q, amount:r.amt, ex:r.ex}); });
+  /* 예전에 파일로만 만든 기록인데 이제 사이트에 그 주문이 들어왔으면 → 그 기록은 지움 (매출 두 번 안 잡히게) */
+  const dropFile=(S.ship||[]).filter(r=>r.fileOnly && known.has(hyNo(r.orderNo))).map(r=>r.id);
+  const byNo=new Map(); S.items.forEach((it,id)=>{ if(!isHy(it)) return; const n=hyNo(oCell(id,'주문번호')); if(n) (byNo.get(n)||byNo.set(n,[]).get(n)).push(it); });
+  const leftRows=rows.filter(r=>!r.used).map(r=>{ const l=byNo.get(r.no)||[]; const why = r.ex ? '교환배송 (원래 주문은 이미 처리)' : l.length&&l.every(it=>it.cancelled) ? '사이트에서 취소된 주문' : l.some(it=>it.shipped&&it.shipDay&&it.shipDay<minD) ? '이미 '+l.filter(it=>it.shipped).map(it=>it.shipDay.slice(5).replace('-','/')).join('·')+' 출고완료' : '주문은 있는데 상품이 안 맞음'; return Object.assign({why}, r); });
+  return {days, rows, keep, move, miss, noInfo, shipNew, fileOnly, dropFile, leftRows, notOnSite:leftRows.length};
 }
 function hyFixShow(P){
   const amt=l=>won(l.reduce((t,m)=>t+amountOf(m.id,S.items.get(m.id)),0)), md=d=>d.slice(5).replace('-','/');
@@ -4109,8 +4122,9 @@ function hyFixShow(P){
     '· 파일에 없음 → 출고완료 풀고 확인 필요 <b>'+P.miss.length+'건</b>'+(P.miss.length?' · 매출에서 '+amt(P.miss)+' 빠짐':'')+'<br>'+
     (P.noInfo.length?'· 주문번호를 못 찾아 그대로 두는 주문 '+P.noInfo.length+'건<br>':'')+
     (P.shipNew.length?'· O 안 눌렀지만 파일에 있음 → 그 날짜로 출고완료 <b>'+P.shipNew.length+'건</b> (지연건 '+P.shipNew.filter(m=>m.was==='X').length+'건 포함) · 매출 '+amt(P.shipNew)+'<br>':'')+
-    (P.notOnSite?'<span class="hint">파일에는 있는데 이 날짜 출고완료로 처리된 주문이 아닌 줄 '+P.notOnSite+'개는 건드리지 않습니다.</span>':'');
-  $('#hyFixApply').disabled=!(P.move.length||P.miss.length||P.shipNew.length);
+    (P.dropFile.length?'· 전에 파일로만 넣었던 주문이 이제 사이트에 들어와서 중복 기록 지움 <b>'+P.dropFile.length+'건</b><br>':'')+(P.fileOnly.length?'· 사이트에 주문번호가 없음(수집 안 된 주문) → 파일 내용으로 출고완료 기록 만들어 매출에 넣음 <b>'+P.fileOnly.length+'건</b> · 매출 '+won(P.fileOnly.filter(m=>!m.ex).reduce((t,m)=>t+m.amount,0))+'<br>':'')+
+    (P.notOnSite?'<details style="margin-top:4px"><summary class="hint" style="cursor:pointer">그대로 두는 줄 '+P.notOnSite+'개 (눌러서 보기)</summary><div class="hint">'+P.leftRows.map(r=>esc(md(r.d))+' · '+esc(r.no)+' · '+esc(String(r.p).slice(0,30))+' → <b>'+esc(r.why)+'</b>').join('<br>')+'</div></details>':'');
+  $('#hyFixApply').disabled=!(P.move.length||P.miss.length||P.shipNew.length||P.fileOnly.length||P.dropFile.length);
 }
 function hyRowOf(id,it){ return {channel:it.channel, product:it.product, option:it.option||'', qty:it.qty, amount:amountOf(id,it), orderNo:String(ord(id,'orderNo')||''), sbNo:sbNoOf(id), invoice:it.invoice||'', arrived:it.arrived||'', maker:makerOf(it), ex:!!it.ex, checkedBy:it.checkedBy||''}; }
 async function hyFixApply(P){
@@ -4126,6 +4140,10 @@ async function hyFixApply(P){
   P.keep.concat(P.move).forEach(m=>{ const D=docs.get(m.to||m.from), r=D&&D.rows[m.id]; if(r){ if(m.ex) r.exch=true; else delete r.exch; } });
   for(const m of P.miss){ const A=await get(m.from); delete A.rows[m.id]; }
   for(const m of P.shipNew){ const B=await get(m.to), it=S.items.get(m.id); B.rows[m.id]=Object.assign(hyRowOf(m.id,it),{at:Date.parse(m.to+'T18:00:00+09:00')}); if(m.ex) B.rows[m.id].exch=true; }
+  /* 수집 안 된 주문: 파일 내용으로 기록 (같은 id라 다시 올려도 중복 안 됨. 다른 날짜에 있던 같은 기록은 옮김) */
+  for(const r of (S.ship||[])) if(r.fileOnly && (P.fileOnly.some(m=>m.id===r.id&&m.to!==r.day) || P.dropFile.includes(r.id))) delete (await get(r.day)).rows[r.id];
+  for(const m of P.fileOnly){ for(const [d,D] of docs) if(d!==m.to && D.rows[m.id]) delete D.rows[m.id];
+    const B=await get(m.to); B.rows[m.id]={channel:'더현대하이', product:m.product, option:'', qty:m.qty, amount:m.amount, orderNo:m.no, sbNo:'', invoice:'', arrived:'', maker:'', ex:false, checkedBy:'하이 출고파일', fileOnly:true, at:Date.parse(m.to+'T18:00:00+09:00')}; if(m.ex) B.rows[m.id].exch=true; }
   /* 이미 출고완료가 풀린 하이 주문이 기록에만 남아 있으면 정리 */
   const fin=new Map(); P.keep.forEach(m=>fin.set(m.id,m.from)); P.move.forEach(m=>fin.set(m.id,m.to)); P.shipNew.forEach(m=>fin.set(m.id,m.to));
   let stale=0;
@@ -4146,9 +4164,9 @@ $('#hyFixFile').addEventListener('change', async e => {
 });
 $('#hyFixApply').addEventListener('click', async e => {
   const P=hyFixP, b=e.currentTarget; if(!P) return;
-  if(!arm(b,'한 번 더 누르면 '+P.move.length+'건 날짜 옮기고 '+P.miss.length+'건 확인 필요로'+(P.shipNew.length?' · '+P.shipNew.length+'건 출고완료로':''))) return;
+  if(!arm(b,'한 번 더 누르면 '+P.move.length+'건 날짜 옮기고 '+P.miss.length+'건 확인 필요로'+(P.shipNew.length?' · '+P.shipNew.length+'건 출고완료로':'')+(P.fileOnly.length?' · 수집 안 된 '+P.fileOnly.length+'건 매출로':''))) return;
   b.disabled=true;
-  try{ const stale=await hyFixApply(P); toast('출고일 '+P.move.length+'건 옮김 · 확인 필요 '+P.miss.length+'건'+(P.shipNew.length?' · 출고완료 '+P.shipNew.length+'건':'')+(stale?' · 기록 정리 '+stale+'건':'')); $('#hyFixDraft').textContent='반영했습니다. 날짜 옮김 '+P.move.length+'건 · 확인 필요 '+P.miss.length+'건'+(P.shipNew.length?' · O 안 눌렀던 주문 출고완료 '+P.shipNew.length+'건':'')+(stale?' · 기록 정리 '+stale+'건':'')+'.'; hyFixP=null; $('#hyFixFile').value=''; }
+  try{ const stale=await hyFixApply(P); toast('출고일 '+P.move.length+'건 옮김 · 확인 필요 '+P.miss.length+'건'+(P.shipNew.length?' · 출고완료 '+P.shipNew.length+'건':'')+(P.fileOnly.length?' · 수집 안 된 주문 '+P.fileOnly.length+'건 매출 반영':'')+(stale?' · 기록 정리 '+stale+'건':'')); $('#hyFixDraft').textContent='반영했습니다. 날짜 옮김 '+P.move.length+'건 · 확인 필요 '+P.miss.length+'건'+(P.shipNew.length?' · O 안 눌렀던 주문 출고완료 '+P.shipNew.length+'건':'')+(stale?' · 기록 정리 '+stale+'건':'')+'.'; hyFixP=null; $('#hyFixFile').value=''; }
   catch(err){ toast('반영하지 못했습니다. 다시 눌러 주세요.'); b.disabled=false; }
 });
 $('#dlMonth').addEventListener('click', async () => {
