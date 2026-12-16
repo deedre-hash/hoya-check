@@ -3878,6 +3878,10 @@ $('#sample').addEventListener('click', () => {
   [32000,36000,45000,27000,29000,18000,12000,59000,38000,44000,28000,30000].forEach((v,i)=>R[i].push(String(v)));
   S.draft=parseRows([H].concat(R)); S.draft.ex=true; showDraft();
 });
+/* 행사로 본사 재고가 다 빠진 상품(12/16 지정): 새 주문이 들어오면 메모로 품절취소 알림 */
+const EVENT_SO=["103Q223U069", "103Q223U074", "103Q123U085", "103Q123U121", "103Q121D016", "103Q418D115", "105Q423U301", "212Q324C013", "312Q424J007", "212Q324C023", "105Q323U229", "105Q323U231", "312Q225J015", "212884", "212885", "312Q425J008", "312Q226J013", "312Q226J037", "312Q226J038", "312Q226J040", "312Q226J048", "312Q226J049", "312Q226J070", "312Q226J105", "101Q219G228", "101Q219G232", "101Q219G218", "101Q420B175", "101Q219G223", "1000107610", "1000120486", "101Q419B144", "101Q421B265", "101Q222B015", "1000097334", "1000103042", "100126026", "100226041", "100226044"];
+const EVENT_SO_MEMO='행사상품으로 재고 소진 → 품절취소 해야 함';
+function evSoMemo(r){ const t=(String(r.product||'')+' '+String(r.option||'')).toUpperCase(); return EVENT_SO.some(c=>new RegExp('(^|[^0-9A-Z])'+c+'($|[^0-9A-Z])').test(t)) ? EVENT_SO_MEMO : ''; }
 $('#send').addEventListener('click', async () => {
   const d=S.draft; if(!d||S.busy||!S.db) return;
   const f=d.kind==='hy' && S.items ? hyDiff(d) : null;
@@ -3890,7 +3894,8 @@ $('#send').addEventListener('click', async () => {
     if(f){ if(f.left.length) await pool(f.left,4,it=>{ const m=String(it.memo||''); return m.includes('전날 찾아둠') ? null : act.memo(it.id, m ? '전날 찾아둠 · '+m : '전날 찾아둠'); }); if(f.cancel.length) await pool(f.cancel.map(it=>it.id),4,id=>act.cancel(id)); if(f.ship.length) await ship(f.ship.map(it=>it.id)); if(f.back.length) await pool(f.back,4,async it=>{ if(view(it)==='done'){ await unship(it.id, it.shipDay, true); await act.recheck(it.id); } else await act.recheck(it.id,'취소 해제됨'); }); }
     for(let i=0;i<rows.length;i+=40){ const part={}; rows.slice(i,i+40).forEach(r=>part[r.id]=r.raw); await w(()=>S.db.doc('orders/'+batch+'-c'+(i/40)).set({header:d.header, cols:d.cols, rows:part})); }
     let done=0; const sentAt=Date.now(), day=today();
-    await pool(rows,4,async r=>{ await w(()=>S.db.doc('items/'+r.id).set({channel:r.channel, product:r.product, option:r.option, qty:r.qty, bundleNo:r.bundleNo, bundleSize:r.bundleSize, bk:r.bk||'', status:'pending', cancelled:r.cancelled, cancelledAt:r.cancelled?sentAt:0, restocked:false, src:d.kind||'sb', hyDone:false, hyAt:0, sentAt, day, lockBy:'', lockAt:0, checkedBy:'', checkedAt:0, ex:!!d.ex})); done++; $('#draft').textContent='매장에 보내는 중… '+done+' / '+rows.length; });
+    await pool(rows,4,async r=>{ await w(()=>S.db.doc('items/'+r.id).set(Object.assign({channel:r.channel, product:r.product, option:r.option, qty:r.qty, bundleNo:r.bundleNo, bundleSize:r.bundleSize, bk:r.bk||'', status:'pending', cancelled:r.cancelled, cancelledAt:r.cancelled?sentAt:0, restocked:false, src:d.kind||'sb', hyDone:false, hyAt:0, sentAt, day, lockBy:'', lockAt:0, checkedBy:'', checkedAt:0, ex:!!d.ex}, evSoMemo(r)?{memo:evSoMemo(r)}:{}))); done++; $('#draft').textContent='매장에 보내는 중… '+done+' / '+rows.length; });
+    const evN=rows.filter(r=>!r.cancelled&&evSoMemo(r)).length; if(evN) setTimeout(()=>toast('행사 재고 소진 상품 주문 '+evN+'건 → 메모에 "품절취소 해야 함" 남겼습니다.'),3000);
     toast(f ? '새 주문 '+rows.length+'건 보냄 · 출고 전 취소 '+f.cancel.length+'건 · 출고완료 '+f.ship.length+'건'+(f.back.length?' · 출고완료 취소 '+f.back.length+'건':'')+' 반영했습니다.' : rows.length+'건을 매장에 보냈습니다.'); S.draft=null; $('#file').value=''; showDraft();
   }catch(e){ $('#draft').textContent='보내는 중 문제가 생겼습니다. 다시 [매장에 보내기]를 눌러 주세요. ('+(e&&e.code||'오류')+')'; $('#send').disabled=false; }
   S.busy=false;
