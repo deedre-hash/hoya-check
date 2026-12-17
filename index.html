@@ -270,7 +270,16 @@ body{padding-bottom:calc(80px + env(safe-area-inset-bottom,0px))}
   <!-- 매장 직원 화면 -->
   <section id="staff" hidden></section>
   <section id="wbv" hidden>
-    <div class="panel">
+    <div class="seg" id="wbTab" role="group" aria-label="송장관리 메뉴" style="margin-bottom:10px;width:max-content;max-width:100%"><button type="button" data-wbt="wb">송장관리</button><button type="button" data-wbt="hy">더현대하이 O출고건 엑셀다운</button></div>
+    <div class="panel" id="wbHyP" hidden>
+      <h2 style="margin-top:0">더현대하이 O출고건 엑셀다운</h2>
+      <div class="hint">매장 화면에서 <b>O(출고가능)</b>를 누른 더현대하이 주문을 <b>하이 원본 주문 엑셀 모양 그대로</b> 받아요. 같은 합포장번호끼리 붙여서 나와요. 출고완료·취소된 주문은 빠져요.</div>
+      <div class="note" id="wbHyErr" hidden></div>
+      <div class="stats" id="wbHyStats" style="margin:10px 0"></div>
+      <div class="row" style="gap:8px;flex-wrap:wrap"><button class="pri" id="wbHyDl">더현대하이 O출고건 엑셀 받기</button></div>
+      <ul class="cards" id="wbHyList" style="margin-top:14px"></ul>
+    </div>
+    <div class="panel" id="wbMain">
       <h2 style="margin-top:0">송장관리 <span class="hint" style="font-weight:400">(네이버·카카오·쿠팡 등 · 더현대하이 제외)</span></h2>
       <details class="wbguide" id="wbGuide">
         <summary>사용 방법 (처음이면 꼭 읽어 주세요)</summary>
@@ -4586,8 +4595,9 @@ async function dlRtFile(again){
 
 $('#dlRt').addEventListener('click', () => dlRtFile(false));
 /* 더현대하이 출고가능(O) 주문을 하이 원본 엑셀 모양 그대로 받기. 같은 합포장번호끼리 붙여서 */
-async function dlHyRaw(){
-  if(!adminOk()) return;
+async function dlHyRaw(staff){
+  if(!staff && !adminOk()) return;
+  if(!S.orders || !S.orders.size){ toast('주문 원본을 불러오는 중입니다. 잠시 후 다시 눌러 주세요.'); return; }
   const list=sorted().filter(it=>view(it)==='O' && isHy(it) && S.orders.get(it.id));
   if(!list.length){ toast('출고가능 더현대하이 주문이 없습니다.'); return; }
   if(!window.XLSX||!S.dl){ toast('이 화면에서는 파일 저장을 쓸 수 없습니다. PC 브라우저에서 열어 주세요.'); return; }
@@ -4613,7 +4623,18 @@ function wbRow(it){
   return [name,t1,name,t2,g('수취인우편번호','우편번호'),g('수취인주소','주소'),q,p+(op?' / '+op:' ')+' '+q+'개 ('+no+')','',g('배송결제')||'신용',sbNoOf(it.id),g('배송메세지','배송메시지'),'',g('쇼핑몰명','쇼핑몰'),no,''];
 }
 /* 송장관리 (매장 직원용): O(출고가능) 사방넷 주문의 송장 출력 · 송장번호 업로드. 출고완료는 관리자가 한다 */
-S.wbf='no'; let wbStarted=false;
+S.wbf='no'; S.wbt=ls.get('hp_wbt')==='hy'?'hy':'wb'; let wbStarted=false;
+const wbHyItems=()=>sorted().filter(it=>view(it)==='O' && isHy(it));
+function renderWbHy(){
+  const l=wbHyItems(), perm=S.wbErr==='perm', loaded=!!(S.orders&&S.orders.size), raw=l.filter(it=>loaded&&S.orders.get(it.id));
+  $('#wbHyErr').hidden=!perm;
+  if(perm) $('#wbHyErr').innerHTML='<b>주문 원본을 읽을 권한이 없어서 엑셀을 받을 수 없어요.</b> 관리자에게 알려 주세요.';
+  $('#wbHyStats').innerHTML=[['O 출고건',l.length+'건'],['박스(합포 묶음)',new Set(l.map(it=>String(ord(it.id,'bundle')||'').trim()||'o'+String(ord(it.id,'orderNo')||it.id))).size+'개']].map(x=>'<div class="stat"><b>'+esc(x[1])+'</b><span>'+x[0]+'</span></div>').join('');
+  $('#wbHyDl').disabled=perm||!raw.length;
+  $('#wbHyDl').textContent='더현대하이 O출고건 엑셀 받기'+(raw.length?' · '+raw.length+'건':'')+(loaded?'':' (불러오는 중…)');
+  $('#wbHyList').innerHTML=l.length?l.map(it=>'<li class="card"><div class="cgrid">'+thumbHtml(it)+'<div class="cinfo"><div class="meta"><span class="chip">'+esc(it.channel)+'</span><span class="chip qty">수량 '+esc(it.qty)+'</span>'+bundleChip(it)+(it.hyDone?'<span class="chip ok">홈페이지 처리함</span>':'')+'</div><div class="pname">'+esc(it.product)+'</div>'+(it.option?'<div class="opt">'+esc(it.option)+'</div>':'')+'</div></div></li>').join('')
+    :'<li class="empty">O를 누른 더현대하이 주문이 없습니다.</li>';
+}
 const wbItems=()=>sorted().filter(it=>view(it)==='O' && !isHy(it));
 const wbPrinted=()=>ls.get('hp_wbp')===today();
 function startWbData(){
@@ -4623,6 +4644,9 @@ function startWbData(){
 }
 function renderWb(){
   startWbData();
+  $('#wbTab').querySelectorAll('[data-wbt]').forEach(b=>b.setAttribute('aria-pressed',S.wbt===b.dataset.wbt));
+  $('#wbMain').hidden=S.wbt!=='wb'; $('#wbHyP').hidden=S.wbt!=='hy';
+  if(S.wbt==='hy'){ renderWbHy(); return; }
   const l=wbItems(), no=l.filter(it=>!it.invoice), has=l.filter(it=>it.invoice), pr=no.filter(it=>it.wbAt);
   $('#wbStats').innerHTML=[['출고가능',l.length+'건'],['송장 없음',no.length+'건'],['송장 있음',has.length+'건']].map(x=>'<div class="stat"><b>'+esc(x[1])+'</b><span>'+x[0]+'</span></div>').join('');
   const perm=S.wbErr==='perm';
@@ -4638,6 +4662,8 @@ function renderWb(){
       (it.invoice?'<span class="chip ok">송장 '+esc(it.invoice)+'</span>':it.wbAt?'<span class="chip wait">출력함 '+esc(hm(it.wbAt))+' · 송장번호 업로드 전</span>':'<span class="chip no">송장 없음</span>')+'</div><div class="pname">'+esc(it.product)+'</div>'+(it.option?'<div class="opt">'+esc(it.option)+'</div>':'')+'</div></div></li>').join('')
     :'<li class="empty">'+(S.wbf==='no'?'송장을 뽑을 출고가능 주문이 없습니다.':S.wbf==='has'?'송장번호가 붙은 주문이 없습니다.':'출고가능 주문이 없습니다. 매장 화면에서 O를 누르면 여기 나옵니다.')+'</li>';
 }
+$('#wbTab').addEventListener('click', e => { const b=e.target.closest('[data-wbt]'); if(!b) return; S.wbt=b.dataset.wbt; ls.set('hp_wbt',S.wbt); renderWb(); });
+$('#wbHyDl').addEventListener('click', () => dlHyRaw(true));
 $('#wbGuide').addEventListener('toggle', e => { if(!e.target.open) ls.set('hp_wbguide','1'); });
 $('#wbF').addEventListener('click', e => { const b=e.target.closest('[data-wbf]'); if(!b) return; S.wbf=b.dataset.wbf; renderWb(); });
 $('#wbPrint').addEventListener('click', async e => {
