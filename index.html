@@ -3578,7 +3578,7 @@ const LABEL={pending:'확인 대기',O:'출고가능',X:'리오더',unconf:'미�
 const CHIP={pending:'find',O:'ok',X:'no',unconf:'unc',cancel:'cancel',done:''};
 function ord(id,key){ const o=S.orders.get(id); if(!o) return ''; const i=o.cols[key]; return i>=0 ? o.raw[i] : ''; }
 function renderAdmin(){
-  const all=sorted().filter(it=>view(it)!=='done' && !oldCancel(it)), by=k=>all.filter(it=> k==='O' ? view(it)==='O'&&!isHy(it) : k==='hy' ? view(it)==='O'&&isHy(it) : k==='wait' ? delayed(it)&&!isSo(it) : k==='so' ? isSo(it) : k==='X' ? view(it)==='X'&&!it.xPlan : k==='pending' ? view(it)==='pending'&&!it.arrived : view(it)===k);
+  const all=sorted().filter(it=>view(it)!=='done' && !oldCancel(it)), by=k=>all.filter(it=> k==='iv' ? ivToO(it) : k==='O' ? view(it)==='O'&&!isHy(it) : k==='hy' ? view(it)==='O'&&isHy(it) : k==='wait' ? delayed(it)&&!isSo(it) : k==='so' ? isSo(it) : k==='X' ? view(it)==='X'&&!it.xPlan : k==='pending' ? view(it)==='pending'&&!it.arrived : view(it)===k);
   const unc=by('unconf');
   $('#aAlert').innerHTML = unc.length ? '<div class="alert"><div class="row" style="justify-content:space-between"><h2>미확인 '+unc.length+'건 · 마감까지 O/X가 입력되지 않았습니다</h2><button class="sm" id="resendAll">전체 매장에 다시 보내기</button></div><ul>'+
     unc.map(it=>'<li data-id="'+esc(it.id)+'"><div class="t"><b>'+esc(it.channel)+'</b> · '+esc(it.product)+(it.option?' / '+esc(it.option):'')+' · 수량 '+esc(it.qty)+'</div><div class="row"><button class="sm" data-a="resend">매장에 다시 보내기</button><button class="sm bo" data-a="O">O 지정</button><button class="sm bx" data-a="X">X 지정</button></div></li>').join('')+'</ul></div>' : '';
@@ -3586,7 +3586,7 @@ function renderAdmin(){
   if(due.length) $('#aAlert').innerHTML+='<div class="note" style="margin-top:'+(unc.length?'10px':'0')+'"><b>입고 예정 '+due.length+'건</b>'+(late.length?' (예정일 지난 '+late.length+'건 포함)':'')+' · 매장 [지연건] 탭에서 O/X 확인 중입니다. <button class="sm" data-atab="wait">입고 대기 보기</button></div>';
   const st=[['매장 확인 대기',by('pending').length,'wait','pending'],['미확인',unc.length,'no','pending'],['출고가능',by('O').length+by('hy').length,'ok','O'],['리오더·RT 정하기',by('X').length,'no','X'],['지연건',by('wait').length,'x','wait'],['품절취소',by('so').length,'no','so'],['출고 전 취소',by('cancel').length,'','cancel'],['전체',all.length,'','all']];
   $('#aStats').innerHTML=st.map(s=>'<button class="stat '+s[2]+'" data-sub="'+s[3]+'" aria-pressed="'+(S.sub===s[3]||(s[3]==='O'&&S.sub==='hy'))+'"><b>'+s[1]+'</b><span>'+s[0]+'</span></button>').join('');
-  const tabs=[['all','전체'],['pending','확인 대기'],['O','운송장 대상'],['hy','더현대하이 홈페이지'],['X','리오더 대상'],['wait','지연건'],['so','품절취소'],['cancel','출고 전 취소']];
+  const tabs=[['all','전체'],['pending','확인 대기'],['O','운송장 대상'],['hy','더현대하이 홈페이지'],['iv','송장 있음 → O'],['X','리오더 대상'],['wait','지연건'],['so','품절취소'],['cancel','출고 전 취소']];
   if(!tabs.some(t=>t[0]===S.atab)) S.atab='all';
   $('#aTabs').innerHTML=tabs.map(t=>'<button role="tab" aria-selected="'+(t[0]===S.atab)+'" data-atab="'+t[0]+'">'+t[1]+' '+(t[0]==='all'?all.length:by(t[0]).length)+'</button>').join('');
   const rows=(S.atab==='all'?all:by(S.atab));
@@ -3608,6 +3608,8 @@ function renderAdmin(){
         const day=S.wday!=='all' && S.wday[0]==='1';
         return '<div class="note">신규주문이 그날 못 나가서 리오더·RT·취소연락·확인필요로 정해지면 여기로 넘어옵니다. 날짜를 누르면 그날 들어올 주문만 봅니다. 매장 화면 [지연건] 탭에서 직원이 O(왔음)/X(아직 없음)를 누릅니다. O는 바로 운송장 대상(단품)으로 가고, X는 다음 날 다시 확인 목록에 나옵니다.'+chips+(day?'<div class="row" style="margin-top:8px"><button class="sm" id="dlDay">'+esc(dLabel(S.wday.slice(1)))+' 찾을 목록 엑셀</button></div>':'')+'</div>'; })()
     : S.atab==='so' ? '<div class="note">리오더(본사 재고 없음)도 RT(다른 매장 재고 없음)도 안 되는 주문입니다. 고객에게 취소 연락 후 [취소 소통 완료]를 눌러 주세요. 창고 파일을 올려 두면 이런 주문은 자동으로 여기로 옵니다.</div>'
+    : S.atab==='iv' ? (()=>{ const l=by('iv'), ok=l.filter(it=>view(it)==='pending'||view(it)==='unconf'||canOX(it)), so=l.filter(it=>it.xPlan==='soldout').length;
+        return '<div class="note">송장번호가 붙었는데 아직 O(출고가능)가 아닌 주문입니다. 확인 대기는 O로, 리오더·RT·확인 필요·품절취소로 정한 주문은 입고된 것으로 보고 O로 넘깁니다.'+(so?' <b style="color:var(--no)">품절취소로 정한 '+so+'건</b>도 들어 있어요. 빼려면 체크로 골라서 처리하세요.':'')+(l.length-ok.length?' 리오더·RT를 아직 안 정한 '+(l.length-ok.length)+'건은 O로 못 넘깁니다.':'')+'</div>'+(ok.length?'<div class="row" style="margin-top:8px"><button class="pri" id="allIvO">'+ok.length+'건 모두 O로 넘기기</button></div>':''); })()
     : S.atab==='O' ? '<div class="hint">사방넷으로 들어온 주문(스마트스토어·카카오·쿠팡)만 있습니다. 더현대하이는 [더현대하이 홈페이지] 탭에서 처리하세요.</div>' : '';
   if(oTab) $('#aTabNote').innerHTML='<div class="row" style="gap:6px;margin-bottom:6px"><span class="hint">정렬 (주문 들어온 순서)</span><div class="seg hyseg" role="group" aria-label="정렬">'+[['new','최신순'],['old','오래된순']].map(([k,t])=>'<button type="button" data-osort="'+k+'" aria-pressed="'+((S.osort||'new')===k)+'">'+t+'</button>').join('')+'</div></div>'+$('#aTabNote').innerHTML;
   $('#stockBox').hidden=S.atab!=='X';
@@ -3677,6 +3679,7 @@ $('#admin').addEventListener('click', async e => {
   if(e.target.id==='againRt') return dlRtFile(true);
   if(e.target.id==='allSo'){ if(!arm(e.target,'한 번 더 누르면 모두 품절취소 연락으로')) return; const ids=sorted().filter(noHq).map(it=>it.id); await pool(ids,3,id=>act.plan(id,'soldout')); toast(ids.length+'건을 품절취소 연락으로 정했습니다.'); return; }
   if(e.target.id==='allRo'){ if(!arm(e.target,'한 번 더 누르면 모두 리오더로')) return; const ids=sorted().filter(it=>view(it)==='X'&&!it.xPlan&&(stockFor(it)||{}).hq>0).map(it=>it.id); await pool(ids,3,id=>act.plan(id,'reorder')); toast(ids.length+'건을 리오더로 정했습니다.'); return; }
+  if(e.target.id==='allIvO'){ if(!arm(e.target,'한 번 더 누르면 모두 O로')) return; const l=sorted().filter(ivToO); let n=0; await pool(l,3,async it=>{ const v=view(it); if(v==='pending'||v==='unconf'){ await act.decide(it.id,'O',true); n++; } else if(canOX(it)){ await act.wO(it.id); n++; } }); toast(n+'건을 O(출고가능)로 넘겼습니다. [② 운송장 대상]에서 볼 수 있어요.'); return; }
   if(e.target.id==='arriveDue'){ if(!arm(e.target,'한 번 더 누르면 입고 처리')) return; const ids=sorted().filter(it=>waiting(it)&&it.eta&&it.eta<=today()).map(it=>it.id); await pool(ids,3,id=>act.arrive(id)); toast(ids.length+'건을 매장에 다시 보냈습니다.'); return; }
   const pl=e.target.closest('[data-plan]'); if(pl){ const id=pl.closest('[data-id]').dataset.id; return act.plan(id, pl.dataset.plan, pl.dataset.from||''); }
   const sm=e.target.closest('[data-sm]'); if(sm){ S.smonth=sm.dataset.sm; renderSales(); return; }
@@ -4464,6 +4467,8 @@ const myAt=(k,it)=> k==='wX' ? it.missAt : it.checkedAt;
 const myUndoable=(k,it)=> k==='wX' ? true : !(it.shipped||it.cancelled||it.hyDone) && (k==='wO' || it.status==='O' || !it.xPlan);
 const dayStart=()=>{ const t=new Date(); t.setHours(0,0,0,0); return t.getTime(); };
 const canOX = it => view(it)==='X' && ['rt','reorder','hold','soldout'].includes(it.xPlan);
+/* 송장번호는 붙었는데 아직 O(출고가능)가 아닌 주문 */
+const ivToO = it => !!it.invoice && !it.cancelled && !it.shipped && !['O','cancel','done'].includes(view(it));
 const missedToday = it => (it.missAt||0) >= dayStart();
 const isLate = it => delayed(it) || (!!it.arrived && view(it)==='O');
 const dueOf = v => { const m=String(v||'').match(/^(\d{4})-?(\d{2})-?(\d{2})/); return m?m[1]+'-'+m[2]+'-'+m[3]:''; };
@@ -4819,7 +4824,7 @@ $('#wipe').addEventListener('click', async e => {
 
 /* ---------- 화면 전환 / 시작 ---------- */
 const NAV=[
-  {k:'out', name:'오늘 출고', subs:[['pending','① 매장 확인 대기'],['O','② 운송장 대상'],['hy','② 더현대하이 홈페이지'],['cancel','출고 전 취소']]},
+  {k:'out', name:'오늘 출고', subs:[['pending','① 매장 확인 대기'],['O','② 운송장 대상'],['hy','② 더현대하이 홈페이지'],['iv','송장 있음 → O'],['cancel','출고 전 취소']]},
   {k:'nost', name:'재고 없음', subs:[['X','① 리오더·RT 정하기'],['wait','② 지연건 (입고 대기)'],['so','③ 품절취소']]},
   {k:'rec', name:'기록', subs:[['m:shipped','출고완료'],['m:sales','매출 관리']]},
   {k:'set', name:'주문 올리기·설정', subs:[['up','주문 올리기'],['all','전체 주문'],['cfg','설정']]}];
@@ -4834,7 +4839,7 @@ function subCount(k){
   if(!S.items) return '';
   const all=sorted().filter(it=>view(it)!=='done' && !oldCancel(it));
   const n = k==='pending'?all.filter(it=>view(it)==='pending'&&!it.arrived).length : k==='O'?all.filter(it=>view(it)==='O'&&!isHy(it)).length : k==='hy'?all.filter(it=>view(it)==='O'&&isHy(it)).length
-    : k==='cancel'?all.filter(it=>view(it)==='cancel').length : k==='X'?all.filter(it=>view(it)==='X'&&!it.xPlan).length : k==='wait'?all.filter(it=>delayed(it)&&!isSo(it)).length : k==='so'?all.filter(isSo).length : k==='all'?all.length : null;
+    : k==='cancel'?all.filter(it=>view(it)==='cancel').length : k==='iv'?all.filter(ivToO).length : k==='X'?all.filter(it=>view(it)==='X'&&!it.xPlan).length : k==='wait'?all.filter(it=>delayed(it)&&!isSo(it)).length : k==='so'?all.filter(isSo).length : k==='all'?all.length : null;
   return n==null?'':n;
 }
 function renderNav(){
