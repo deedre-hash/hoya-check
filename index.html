@@ -354,10 +354,10 @@ body{padding-bottom:calc(80px + env(safe-area-inset-bottom,0px))}
             <div id="cxDraft" class="hint">올리면 지연건·오늘 주문 중에서 주문번호가 같은 주문을 찾아 보여드립니다. 확인 후 [취소로 반영]을 누르세요.</div>
             <div class="row" style="margin-top:10px"><button class="pri" id="cxApply" disabled>취소로 반영</button></div>
             <div class="field" style="margin-top:18px;padding-top:14px;border-top:1px solid var(--line)">
-              <label for="ivFile">송장번호 파일 (출고번호 · 송장번호 두 칸)</label>
+              <label for="ivFile">송장번호 파일 (출고번호 또는 채널 주문번호 · 송장번호)</label>
               <input type="file" id="ivFile" accept=".xlsx,.xls,.csv">
             </div>
-            <div id="ivDraft" class="hint">택배사에서 받은 송장번호 파일을 올리면 출고번호(사방넷 주문번호)로 상품을 찾아 송장번호를 붙입니다. 확인 후 [송장번호 저장]을 누르세요.</div>
+            <div id="ivDraft" class="hint">택배사에서 받은 송장번호 파일을 올리면 출고번호(사방넷 주문번호)로 찾고, 사방넷 번호가 없는 채널 파일(카카오 등)은 [주문번호] 칸으로 찾아 송장번호를 붙입니다. 확인 후 [송장번호 저장]을 누르세요.</div>
             <div class="row" style="margin-top:10px"><button class="pri" id="ivApply" disabled>송장번호 저장</button></div>
           </div>
           <details class="panel cfg" id="cfgBox">
@@ -4684,12 +4684,13 @@ $('#wbUp').addEventListener('change', async e => {
   try{
     el.textContent='읽는 중입니다…';
     const pairs=await readInvoices(f), bySb=new Map();
-    sorted().filter(it=>!isHy(it)&&!it.cancelled).forEach(it=>{ const no=sbNoOf(it.id); if(!no) return; if(!bySb.has(no)) bySb.set(no,[]); bySb.get(no).push({id:it.id, shipped:!!it.shipped, cur:it.invoice||'', product:it.product, channel:it.channel}); });
+    const byOrd=new Map();
+    sorted().filter(it=>!isHy(it)&&!it.cancelled).forEach(it=>{ const t={id:it.id, shipped:!!it.shipped, cur:it.invoice||'', product:it.product, channel:it.channel}; const no=sbNoOf(it.id); if(no){ if(!bySb.has(no)) bySb.set(no,[]); bySb.get(no).push(t); } const on=String(ord(it.id,'orderNo')||'').trim(); if(on){ if(!byOrd.has(on)) byOrd.set(on,[]); byOrd.get(on).push(t); } });
     const fresh=[], chg=[], same=[], miss=[], shp=[], seen=new Set();
-    pairs.forEach(([no,iv])=>{ const l=bySb.get(no); if(!l){ miss.push(no); return; } l.forEach(t=>{ if(seen.has(t.id)) return; seen.add(t.id); if(t.cur===iv) same.push(t); else if(t.shipped) shp.push(t); else if(t.cur) chg.push(Object.assign({iv,no},t)); else fresh.push(Object.assign({iv,no},t)); }); });
+    pairs.forEach(([no,iv,k])=>{ const l=(k==='ord'?byOrd:bySb).get(no); if(!l){ miss.push(no); return; } l.forEach(t=>{ if(seen.has(t.id)) return; seen.add(t.id); if(t.cur===iv) same.push(t); else if(t.shipped) shp.push(t); else if(t.cur) chg.push(Object.assign({iv,no},t)); else fresh.push(Object.assign({iv,no},t)); }); });
     S.wbIv={fresh, chg};
     el.innerHTML='<b>송장 파일 '+pairs.length+'줄</b> · 새로 붙일 송장 <b>'+fresh.length+'건</b>'+(same.length?' · 이미 같은 송장 '+same.length+'건':'')+(shp.length?' · 이미 출고완료 '+shp.length+'건(관리자 화면에서)':'')
-      +(miss.length?' · <span style="color:var(--no)">사이트에 없는 출고번호 '+miss.length+'건</span> ('+esc(miss.slice(0,5).join(', '))+(miss.length>5?' …':'')+')':'')
+      +(miss.length?' · <span style="color:var(--no)">사이트에 없는 '+(pairs.some(p=>p[2]==='ord')?'주문번호':'출고번호')+' '+miss.length+'건</span> ('+esc(miss.slice(0,5).join(', '))+(miss.length>5?' …':'')+')':'')
       +(fresh.length?'<ul style="margin:6px 0 0;padding-left:18px">'+fresh.slice(0,30).map(t=>'<li>'+esc(t.channel)+' · '+esc(t.product)+' → <b>'+esc(t.iv)+'</b></li>').join('')+(fresh.length>30?'<li>…외 '+(fresh.length-30)+'건</li>':'')+'</ul>':'')
       +(chg.length?'<div class="note" style="margin-top:8px"><b style="color:var(--no)">이미 다른 송장이 붙은 주문 '+chg.length+'건</b> — 두 번 출력했으면 <b>중복 출고</b>일 수 있어요. 바꿀 것만 [교체]를 체크하세요.'
         +'<ul style="margin:6px 0 0;padding-left:0;list-style:none">'+chg.map((t,k)=>'<li style="margin:4px 0"><label class="ck"><input type="checkbox" data-wbc="'+k+'"> 교체</label> '+esc(t.channel)+' · '+esc(t.product)+' · 지금 <b>'+esc(t.cur)+'</b> → 새 <b>'+esc(t.iv)+'</b></li>').join('')+'</ul></div>':'');
@@ -4712,10 +4713,12 @@ async function readInvoices(f){
   const wb=XLSX.read(buf,{type:'array'}), out=[];
   const str=v=>typeof v==='number' ? (Number.isInteger(v)?String(v):String(v)) : String(v==null?'':v).trim();
   wb.SheetNames.forEach(n=>{ const aoa=XLSX.utils.sheet_to_json(wb.Sheets[n],{header:1,raw:true,defval:''}).map(r=>r.map(str));
-    let ci=-1, cj=-1, st=0;
-    for(let r=0;r<Math.min(5,aoa.length);r++){ const t=aoa[r].map(c=>c.replace(/\s/g,'')); const a=t.findIndex(c=>/출고번호|주문번호\(사방넷\)/.test(c)), b=t.findIndex(c=>/송장|운송장/.test(c)); if(a>=0&&b>=0){ ci=a; cj=b; st=r+1; break; } }
+    let ci=-1, cj=-1, st=0, kind='sb';
+    for(let r=0;r<Math.min(5,aoa.length);r++){ const t=aoa[r].map(c=>c.replace(/\s/g,'')); let a=t.findIndex(c=>/출고번호|주문번호\(사방넷\)/.test(c)); const b=t.findIndex(c=>/송장|운송장/.test(c)); let k='sb';
+      if(a<0){ a=t.findIndex(c=>/^(상품)?주문번호(\(쇼핑몰\))?$/.test(c)); k='ord'; }
+      if(a>=0&&b>=0){ ci=a; cj=b; st=r+1; kind=k; break; } }
     for(let r=st;r<aoa.length;r++){ const row=aoa[r];
-      if(ci>=0){ if(row[ci]&&row[cj]) out.push([row[ci], row[cj].replace(/[^\d]/g,'')]); continue; }
+      if(ci>=0){ const iv=String(row[cj]||'').replace(/[^\d]/g,''); if(row[ci]&&iv) out.push([row[ci], iv, kind]); continue; }
       const cells=row.filter(c=>c!==''); if(cells.length<2||cells.length>3) continue;
       const nums=cells.filter(c=>/^\d[\d-]{7,16}$/.test(c)); if(nums.length>=2) out.push([nums[0], nums[1].replace(/[^\d]/g,'')]); }
   });
@@ -4729,14 +4732,15 @@ $('#ivFile').addEventListener('change', async e => {
   try{
     el.textContent='읽는 중입니다…';
     const pairs=await readInvoices(f), bySb=new Map(), add=(no,t)=>{ if(!no) return; if(!bySb.has(no)) bySb.set(no,[]); if(!bySb.get(no).some(x=>x.id===t.id)) bySb.get(no).push(t); };
-    sorted().forEach(it=>add(sbNoOf(it.id), {id:it.id, day:it.shipped?it.shipDay:'', cur:it.invoice||'', product:it.product, channel:it.channel}));
-    (S.ship||[]).forEach(r=>{ if(!S.items.has(r.id)) add(r.sbNo, {id:r.id, day:r.day, cur:r.invoice||'', product:r.product, channel:r.channel}); });
+    const byOrd=new Map(), addO=(no,t)=>{ no=String(no||'').trim(); if(!no) return; if(!byOrd.has(no)) byOrd.set(no,[]); if(!byOrd.get(no).some(x=>x.id===t.id)) byOrd.get(no).push(t); };
+    sorted().forEach(it=>{ const t={id:it.id, day:it.shipped?it.shipDay:'', cur:it.invoice||'', product:it.product, channel:it.channel}; add(sbNoOf(it.id), t); if(!it.cancelled) addO(ord(it.id,'orderNo'), t); });
+    (S.ship||[]).forEach(r=>{ if(!S.items.has(r.id)){ const t={id:r.id, day:r.day, cur:r.invoice||'', product:r.product, channel:r.channel}; add(r.sbNo, t); addO(r.orderNo, t); } });
     const fresh=[], chg=[], same=[], miss=[], seen=new Set();
-    pairs.forEach(([no,iv])=>{ const l=bySb.get(no); if(!l){ miss.push(no); return; } l.forEach(t=>{ if(seen.has(t.id)) return; seen.add(t.id); if(t.cur===iv) same.push(t); else if(t.cur) chg.push(Object.assign({iv, no}, t)); else fresh.push(Object.assign({iv, no}, t)); }); });
+    pairs.forEach(([no,iv,k])=>{ const l=(k==='ord'?byOrd:bySb).get(no); if(!l){ miss.push(no); return; } l.forEach(t=>{ if(seen.has(t.id)) return; seen.add(t.id); if(t.cur===iv) same.push(t); else if(t.cur) chg.push(Object.assign({iv, no}, t)); else fresh.push(Object.assign({iv, no}, t)); }); });
     S.iv={fresh, chg};
-    el.innerHTML='<b>송장 '+pairs.length+'줄</b> · 새로 붙일 송장 <b>'+fresh.length+'건</b>'+(same.length?' · 이미 같은 송장 '+same.length+'건':'')+(miss.length?' · <span style="color:var(--no)">사이트에 없는 출고번호 '+miss.length+'건</span> ('+esc(miss.slice(0,5).join(', '))+(miss.length>5?' …':'')+')':'')
+    el.innerHTML='<b>송장 '+pairs.length+'줄</b> · 새로 붙일 송장 <b>'+fresh.length+'건</b>'+(same.length?' · 이미 같은 송장 '+same.length+'건':'')+(miss.length?' · <span style="color:var(--no)">사이트에 없는 '+(pairs.some(p=>p[2]==='ord')?'주문번호':'출고번호')+' '+miss.length+'건</span> ('+esc(miss.slice(0,5).join(', '))+(miss.length>5?' …':'')+')':'')
       +(chg.length?'<div class="note" style="margin-top:8px"><b style="color:var(--no)">이미 다른 송장이 등록된 상품 '+chg.length+'건</b> — 운송장을 두 번 출력했으면 <b>중복 출고</b>일 수 있어요. 바꿀 것만 [교체]를 체크하세요. 체크 안 하면 원래 송장을 그대로 둡니다.'
-        +'<ul style="margin:6px 0 0;padding-left:0;list-style:none">'+chg.map((t,k)=>'<li style="margin:4px 0"><label class="ck"><input type="checkbox" data-ivc="'+k+'"> 교체</label> '+esc(t.channel)+' · '+esc(t.product)+' · 출고번호 '+esc(t.no)+' · 지금 <b>'+esc(t.cur)+'</b> → 새 <b>'+esc(t.iv)+'</b></li>').join('')+'</ul></div>':'');
+        +'<ul style="margin:6px 0 0;padding-left:0;list-style:none">'+chg.map((t,k)=>'<li style="margin:4px 0"><label class="ck"><input type="checkbox" data-ivc="'+k+'"> 교체</label> '+esc(t.channel)+' · '+esc(t.product)+' · 번호 '+esc(t.no)+' · 지금 <b>'+esc(t.cur)+'</b> → 새 <b>'+esc(t.iv)+'</b></li>').join('')+'</ul></div>':'');
     $('#ivApply').disabled=!(fresh.length||chg.length);
   }catch(err){ el.textContent='읽지 못했습니다: '+(err.message||err); }
 });
