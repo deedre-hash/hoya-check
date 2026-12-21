@@ -3609,7 +3609,7 @@ function renderAdmin(){
         return '<div class="note">신규주문이 그날 못 나가서 리오더·RT·취소연락·확인필요로 정해지면 여기로 넘어옵니다. 날짜를 누르면 그날 들어올 주문만 봅니다. 매장 화면 [지연건] 탭에서 직원이 O(왔음)/X(아직 없음)를 누릅니다. O는 바로 운송장 대상(단품)으로 가고, X는 다음 날 다시 확인 목록에 나옵니다.'+chips+(day?'<div class="row" style="margin-top:8px"><button class="sm" id="dlDay">'+esc(dLabel(S.wday.slice(1)))+' 찾을 목록 엑셀</button></div>':'')+'</div>'; })()
     : S.atab==='so' ? '<div class="note">리오더(본사 재고 없음)도 RT(다른 매장 재고 없음)도 안 되는 주문입니다. 고객에게 취소 연락 후 [취소 소통 완료]를 눌러 주세요. 창고 파일을 올려 두면 이런 주문은 자동으로 여기로 옵니다.</div>'
     : S.atab==='iv' ? (()=>{ const l=by('iv'), ok=l.filter(it=>view(it)==='pending'||view(it)==='unconf'||canOX(it)), so=l.filter(it=>it.xPlan==='soldout').length;
-        return '<div class="note">송장번호가 붙었는데 아직 O(출고가능)가 아닌 주문입니다. 확인 대기는 O로, 리오더·RT·확인 필요·품절취소로 정한 주문은 입고된 것으로 보고 O로 넘깁니다.'+(so?' <b style="color:var(--no)">품절취소로 정한 '+so+'건</b>도 들어 있어요. 빼려면 체크로 골라서 처리하세요.':'')+(l.length-ok.length?' 리오더·RT를 아직 안 정한 '+(l.length-ok.length)+'건은 O로 못 넘깁니다.':'')+'</div>'+(ok.length?'<div class="row" style="margin-top:8px"><button class="pri" id="allIvO">'+ok.length+'건 모두 O로 넘기기</button></div>':''); })()
+        return '<div class="note">송장번호가 붙었는데 아직 O(출고가능)가 아닌 주문입니다. 확인 대기는 O로, 리오더·RT·확인 필요·품절취소로 정한 주문은 입고된 것으로 보고 O로 넘깁니다.'+(so?' <b style="color:var(--no)">품절취소로 정한 '+so+'건</b>도 들어 있어요. 빼려면 체크로 골라서 처리하세요.':'')+(l.length-ok.length?' 리오더·RT를 아직 안 정한 '+(l.length-ok.length)+'건은 O로 못 넘깁니다.':'')+'</div>'+((ok.length||ivO().length)?'<div class="row" style="margin-top:8px;gap:8px;flex-wrap:wrap">'+(ok.length?'<button class="pri" id="allIvO">'+ok.length+'건 모두 O로 넘기기</button>':'')+'<button class="pri" id="allIvShip" style="background:var(--ok)">송장 있는 '+(ok.filter(it=>!isHy(it)).length+ivO().length)+'건 바로 출고완료</button><span class="hint" style="align-self:center">O로 넘기고 오늘 날짜로 출고완료까지 한 번에 해요. 송장 없는 주문·더현대하이(홈페이지 처리 전)는 빠져요.</span></div>':''); })()
     : S.atab==='O' ? '<div class="hint">사방넷으로 들어온 주문(스마트스토어·카카오·쿠팡)만 있습니다. 더현대하이는 [더현대하이 홈페이지] 탭에서 처리하세요.</div>' : '';
   if(oTab) $('#aTabNote').innerHTML='<div class="row" style="gap:6px;margin-bottom:6px"><span class="hint">정렬 (주문 들어온 순서)</span><div class="seg hyseg" role="group" aria-label="정렬">'+[['new','최신순'],['old','오래된순']].map(([k,t])=>'<button type="button" data-osort="'+k+'" aria-pressed="'+((S.osort||'new')===k)+'">'+t+'</button>').join('')+'</div></div>'+$('#aTabNote').innerHTML;
   $('#stockBox').hidden=S.atab!=='X';
@@ -3679,6 +3679,10 @@ $('#admin').addEventListener('click', async e => {
   if(e.target.id==='againRt') return dlRtFile(true);
   if(e.target.id==='allSo'){ if(!arm(e.target,'한 번 더 누르면 모두 품절취소 연락으로')) return; const ids=sorted().filter(noHq).map(it=>it.id); await pool(ids,3,id=>act.plan(id,'soldout')); toast(ids.length+'건을 품절취소 연락으로 정했습니다.'); return; }
   if(e.target.id==='allRo'){ if(!arm(e.target,'한 번 더 누르면 모두 리오더로')) return; const ids=sorted().filter(it=>view(it)==='X'&&!it.xPlan&&(stockFor(it)||{}).hq>0).map(it=>it.id); await pool(ids,3,id=>act.plan(id,'reorder')); toast(ids.length+'건을 리오더로 정했습니다.'); return; }
+  if(e.target.id==='allIvShip'){ const l=sorted().filter(it=>ivToO(it)&&!isHy(it)&&(['pending','unconf'].includes(view(it))||canOX(it))), pre=ivO().map(it=>it.id); if(!l.length&&!pre.length){ toast('출고완료할 송장 있는 주문이 없습니다.'); return; } if(!arm(e.target,'한 번 더 누르면 '+(l.length+pre.length)+'건 출고완료')) return; e.target.disabled=true; e.target.textContent='처리 중…';
+    await pool(l,3,async it=>{ const v=view(it); if(v==='pending'||v==='unconf') await act.decide(it.id,'O',true); else await act.wO(it.id); });
+    for(let i=0;i<20 && l.some(it=>view(S.items.get(it.id)||it)!=='O');i++) await new Promise(r=>setTimeout(r,300));
+    await ship([...new Set([...pre,...l.map(it=>it.id)])]); return; }
   if(e.target.id==='allIvO'){ if(!arm(e.target,'한 번 더 누르면 모두 O로')) return; const l=sorted().filter(ivToO); let n=0; await pool(l,3,async it=>{ const v=view(it); if(v==='pending'||v==='unconf'){ await act.decide(it.id,'O',true); n++; } else if(canOX(it)){ await act.wO(it.id); n++; } }); toast(n+'건을 O(출고가능)로 넘겼습니다. [② 운송장 대상]에서 볼 수 있어요.'); return; }
   if(e.target.id==='arriveDue'){ if(!arm(e.target,'한 번 더 누르면 입고 처리')) return; const ids=sorted().filter(it=>waiting(it)&&it.eta&&it.eta<=today()).map(it=>it.id); await pool(ids,3,id=>act.arrive(id)); toast(ids.length+'건을 매장에 다시 보냈습니다.'); return; }
   const pl=e.target.closest('[data-plan]'); if(pl){ const id=pl.closest('[data-id]').dataset.id; return act.plan(id, pl.dataset.plan, pl.dataset.from||''); }
@@ -4470,6 +4474,7 @@ const myUndoable=(k,it)=> k==='wX' ? true : !(it.shipped||it.cancelled||it.hyDon
 const dayStart=()=>{ const t=new Date(); t.setHours(0,0,0,0); return t.getTime(); };
 const canOX = it => view(it)==='X' && ['rt','reorder','hold','soldout'].includes(it.xPlan);
 /* 송장번호는 붙었는데 아직 O(출고가능)가 아닌 주문 */
+const ivO = () => sorted().filter(it=>!!it.invoice && !it.cancelled && !it.shipped && view(it)==='O' && (!isHy(it)||it.hyDone));
 const ivToO = it => !!it.invoice && !it.cancelled && !it.shipped && !['O','cancel','done'].includes(view(it));
 const missedToday = it => (it.missAt||0) >= dayStart();
 const isLate = it => delayed(it) || (!!it.arrived && view(it)==='O');
