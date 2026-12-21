@@ -74,7 +74,7 @@ ul.cards{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;g
 .locpick .lp.on{background:var(--ok);color:#fff}
 .chip.cancel{background:var(--no);color:#fff}
 .chip.find{background:var(--wait-soft);color:var(--wait)}
-.chip.ok{background:var(--ok-soft);color:var(--ok)} .chip.no{background:var(--no-soft);color:var(--no)}
+.chip.hot{background:#d92d20;color:#fff} .card.hyhot{box-shadow:inset 4px 0 0 #d92d20} .chip.ok{background:var(--ok-soft);color:var(--ok)} .chip.no{background:var(--no-soft);color:var(--no)}
 .chip.unc{background:var(--no);color:#fff}
 .pname{font-size:16px;font-weight:600;overflow-wrap:anywhere}
 .popt{color:var(--sub);font-size:14px;overflow-wrap:anywhere}
@@ -3504,7 +3504,7 @@ function renderStaff(){
     if(g){ cls+=' bg bgc'+(gl%4); if(g!==lastG) head+='<li class="bhead bgc'+(gl%4)+'">📦 합배송 묶음 '+gl+' · 상품 '+esc(bSize(it))+'개 (같이 포장)'+(gCnt.get(g)<bSize(it)?' · 이 화면에 '+gCnt.get(g)+'개':'')+'</li>'; const nx=pairs[ix+1]; if(!nx||gk(nx[1])!==g) cls+=' bgend'; }
     lastG=g;
     if(S.tab==='신규주문') extra+='<span class="chip">'+esc(it.channel)+'</span>';
-    if(HYT){ const dd=hyDue(it); if(dd) extra+='<span class="chip'+(dd<=today()?' no':'')+'">출고마감 '+esc(dd.slice(5).replace('-','/'))+(dd<today()?' 지남':dd===today()?' 오늘':'')+'</span>'; if(isLate(it)) extra+='<span class="chip unc">지연</span>'; }
+    if(HYT){ const dd=hyDue(it); if(dd) extra+='<span class="chip'+(dd<=today()?' no':'')+'">출고마감 '+esc(dd.slice(5).replace('-','/'))+(dd<today()?' 지남':dd===today()?' 오늘':'')+'</span>'; if(isLate(it)) extra+='<span class="chip unc">지연</span>'; if(it.hySoY){ cls+=' hyhot'; extra+='<span class="chip hot">⚠ 품절취소 요청됨 · 긴급출고</span>'; } if(it.rush){ cls+=' hyhot'; extra+='<span class="chip hot">🚨 긴급 · '+esc(it.rush.slice(5).replace('-','/'))+' 꼭 출고 (연장불가)</span>'; } }
     if(DL && v==='X'){ extra+='<span class="chip bundle">'+esc(planLabel(it))+'</span>'+(it.eta?'<span class="chip">'+esc(dLabel(it.eta))+' 입고</span>':'');
       if(canOX(it) && !missedToday(it)){ cls+=' wcard'; r=11; }
       else { cls+=' done wait'; if(canOX(it)) extra+='<span class="chip no">오늘 X · '+esc(it.missBy||'')+'</span>'; r=10; } }
@@ -3910,8 +3910,10 @@ $('#send').addEventListener('click', async () => {
     for(let i=0;i<rows.length;i+=40){ const part={}; rows.slice(i,i+40).forEach(r=>part[r.id]=r.raw); await w(()=>S.db.doc('orders/'+batch+'-c'+(i/40)).set({header:d.header, cols:d.cols, rows:part})); }
     const DU=f?hyDueChanges(d,f):{di:(d.header||[]).findIndex(h=>String(h||'').replace(/\s/g,'')==='출고마감일'),ch:[]}, dueR=r=>DU.di>=0?dueOf(r.raw[DU.di]):'';
     if(DU.ch.length) await pool(DU.ch,4,([id,nd])=>w(()=>S.db.doc('items/'+id).update({hyDue:nd})));
+    const SI=(d.header||[]).findIndex(h=>String(h||'').replace(/\s/g,'')==='품절등록'), soR=r=>d.kind==='hy'&&SI>=0&&String(r.raw[SI]??'').trim().toUpperCase()==='Y';
+    if(f&&f.keepRow&&SI>=0){ const sy=[...f.keepRow].filter(([id,r])=>soR(r)&&S.items.get(id)&&!S.items.get(id).hySoY).map(([id])=>id); if(sy.length) await pool(sy,4,id=>w(()=>S.db.doc('items/'+id).update({hySoY:true}))); }
     let done=0; const sentAt=Date.now(), day=today();
-    await pool(rows,4,async r=>{ await w(()=>S.db.doc('items/'+r.id).set(Object.assign({channel:r.channel, product:r.product, option:r.option, qty:r.qty, bundleNo:r.bundleNo, bundleSize:r.bundleSize, bk:r.bk||'', status:'pending', cancelled:r.cancelled, cancelledAt:r.cancelled?sentAt:0, restocked:false, src:d.kind||'sb', hyDone:false, hyAt:0, sentAt, day, lockBy:'', lockAt:0, checkedBy:'', checkedAt:0, ex:!!d.ex}, evSoMemo(r)?{memo:evSoMemo(r)}:{}, d.kind==='hy'&&dueR(r)?{hyDue:dueR(r)}:{}))); done++; $('#draft').textContent='매장에 보내는 중… '+done+' / '+rows.length; });
+    await pool(rows,4,async r=>{ await w(()=>S.db.doc('items/'+r.id).set(Object.assign({channel:r.channel, product:r.product, option:r.option, qty:r.qty, bundleNo:r.bundleNo, bundleSize:r.bundleSize, bk:r.bk||'', status:'pending', cancelled:r.cancelled, cancelledAt:r.cancelled?sentAt:0, restocked:false, src:d.kind||'sb', hyDone:false, hyAt:0, sentAt, day, lockBy:'', lockAt:0, checkedBy:'', checkedAt:0, ex:!!d.ex}, evSoMemo(r)?{memo:evSoMemo(r)}:{}, d.kind==='hy'&&dueR(r)?{hyDue:dueR(r)}:{}, d.kind==='hy'&&soR(r)?{hySoY:true}:{}))); done++; $('#draft').textContent='매장에 보내는 중… '+done+' / '+rows.length; });
     const evN=rows.filter(r=>!r.cancelled&&evSoMemo(r)).length; if(evN) setTimeout(()=>toast('행사 재고 소진 상품 주문 '+evN+'건 → 메모에 "품절취소 해야 함" 남겼습니다.'),3000);
     toast(f ? (DU.ch.length?'출고마감일 '+DU.ch.length+'건 새 날짜로 · ':'')+'새 주문 '+rows.length+'건 보냄 · 출고 전 취소 '+f.cancel.length+'건 · 출고완료 '+f.ship.length+'건'+(f.back.length?' · 출고완료 취소 '+f.back.length+'건':'')+' 반영했습니다.' : rows.length+'건을 매장에 보냈습니다.'); S.draft=null; $('#file').value=''; showDraft();
   }catch(e){ $('#draft').textContent='보내는 중 문제가 생겼습니다. 다시 [매장에 보내기]를 눌러 주세요. ('+(e&&e.code||'오류')+')'; $('#send').disabled=false; }
@@ -4473,7 +4475,7 @@ const missedToday = it => (it.missAt||0) >= dayStart();
 const isLate = it => delayed(it) || (!!it.arrived && view(it)==='O');
 const dueOf = v => { const m=String(v||'').match(/^(\d{4})-?(\d{2})-?(\d{2})/); return m?m[1]+'-'+m[2]+'-'+m[3]:''; };
 const hyDue = it => { if(it.hyDue) return it.hyDue; const m=String(oCell(it.id,'출고마감일')||'').match(/^(\d{4})-?(\d{2})-?(\d{2})/); return m?m[1]+'-'+m[2]+'-'+m[3]:''; };
-const hyUrgent = it => isLate(it) || (!!hyDue(it) && hyDue(it)<=today());
+const hyUrgent = it => isLate(it) || !!it.hySoY || (!!it.rush && it.rush<=today()) || (!!hyDue(it) && hyDue(it)<=today());
 const staffGrp = it => isHy(it) ? '더현대하이' : isLate(it) ? '지연건' : '신규주문';
 const grpOf = it => delayed(it) ? '지연건' : isHy(it) ? '더현대하이' : '신규주문';
 const WD='일월화수목금토';
