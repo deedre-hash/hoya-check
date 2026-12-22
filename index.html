@@ -472,6 +472,7 @@ body{padding-bottom:calc(80px + env(safe-area-inset-bottom,0px))}
           <h3 style="margin:4px 0 6px;font-size:15px">일별 출고 · 매출</h3>
           <div class="tw" style="margin-bottom:12px"><table id="mDays" style="min-width:0"></table></div>
           <div id="mIv" class="row" style="margin:0 0 8px;align-items:center"></div>
+          <div class="stools" style="margin:0 0 8px"><input type="search" id="mQ" placeholder="상품명 · 주문번호 · 송장번호 · 수령자 · 상품코드 검색" aria-label="출고완료 검색"></div>
           <div id="mBulk" class="row" style="margin:0 0 8px;align-items:center;gap:6px;flex-wrap:wrap"></div>
           <div class="tw"><table id="mTable" class="rt"></table></div>
         </div>
@@ -4011,6 +4012,8 @@ function renderMonth(){
   const ivOf=r=>r.invoice||(S.items.get(r.id)||{}).invoice||'', pkOf=r=>!!(r.pickup||(S.items.get(r.id)||{}).pickup), needIv=r=>r.channel!=='더현대하이' && !r.ex && !ivOf(r) && !pkOf(r), noIv=a.filter(needIv).length;
   $('#mIv').innerHTML=(noIv?'<span class="chip no">송장 미등록 '+noIv+'건</span><span class="hint">더현대하이 제외. 송장번호 파일을 올리거나 [입력]을 누르세요.</span>':'<span class="chip ok">송장 모두 등록됨</span><span class="hint">더현대하이 제외</span>')+((noIv||S.mNoIv)?' <button class="sm'+(S.mNoIv?' pri':'')+'" id="mNoIv">'+(S.mNoIv?'전체 보기':'미등록만 보기')+'</button>':'');
   if(S.mNoIv){ for(let i=a.length-1;i>=0;i--) if(!needIv(a[i])) a.splice(i,1); }
+  { const q=String(S.mq||'').trim().toLowerCase().replace(/\s+/g,' ');
+    if(q){ const hit=r=>[r.product,r.option,r.orderNo,r.sbNo,ivOf(r),r.channel,r.day,r.maker,ord(r.id,'recipient'),ord(r.id,'orderNo')].join(' ').toLowerCase().includes(q); for(let i=a.length-1;i>=0;i--) if(!hit(a[i])) a.splice(i,1); } }
   { const tk=r=>r.day+'|'+String(r.at||0).padStart(15,'0')+'|'+r.id, dir=S.msort==='old'?1:-1; a.sort((x,y)=> S.msort==='amt' ? (y.amount||0)-(x.amount||0) : (tk(x)<tk(y)?-dir:tk(x)>tk(y)?dir:0)); }
   if(!S.msel) S.msel=new Set();
   { const vis=new Set(a.map(r=>r.id+'|'+r.day)); [...S.msel].forEach(k=>{ if(!vis.has(k)) S.msel.delete(k); }); }
@@ -4099,6 +4102,7 @@ $('#mBulk').addEventListener('click', async e => {
   catch(err){ toast('출고일을 바꾸지 못했습니다. 다시 눌러 주세요.'); b.disabled=false; }
 });
 $('#sortOld').addEventListener('click', () => { S.msort='old'; renderMonth(); });
+$('#mQ').addEventListener('input', e => { S.mq=e.target.value; renderMonth(); });
 /* 더현대하이 출고현황 파일로 출고일·매출 날짜 맞추기 (주문번호 + 상품코드) */
 const hyNo=v=>String(v||'').replace(/\D/g,'');
 const hyCode=p=>codeOf({product:p})||normT(p).replace(/^\[[^\]]*\]\s*/,'').replace(/^폐쇄몰\s*/,'');
