@@ -4549,7 +4549,7 @@ function renderBulk(rows){
     ((()=>{ const k=[...S.sel].filter(id=>{ const it=S.items.get(id); if(!it) return false; const v=view(Object.assign({id},it)); return v!=='pending'&&v!=='unconf'&&!delayed(Object.assign({id},it))&&!it.shipped; }).length; return k?'<div class="row"><button class="sm" data-bulk="undo">'+k+'건 되돌리기</button></div>':''; })())+
     (S.atab==='cancel'?'<div class="row"><button class="sm bx" data-bulk="del">선택한 취소건 삭제</button></div>':'')+
     (['O','hy'].includes(S.atab)?'<div class="row">'+(S.atab==='O'?'<button class="sm" data-bulk="wb">선택한 건 운송장 엑셀</button>':'')+'<button class="sm pri" data-bulk="ship">선택한 건 출고완료</button></div>':'')+
-    (S.atab==='hy'?'<div class="row"><button class="sm pri" data-bulk="hyDone">홈페이지 처리함</button><button class="sm" data-bulk="hyUndo">홈페이지 처리 취소</button></div>':'')+'<div class="row"><button class="sm bo" data-bulk="O">O</button><button class="sm bx" data-bulk="X">X</button><button class="sm" data-bulk="clear">선택 해제</button></div></div>'
+    (S.atab==='hy'?'<div class="row"><button class="sm pri" data-bulk="hyDone">홈페이지 처리함</button><button class="sm" data-bulk="hyUndo">홈페이지 처리 취소</button></div>':'')+'<div class="row"><button class="sm" data-bulk="xl">선택한 건 엑셀 받기</button></div>'+'<div class="row"><button class="sm bo" data-bulk="O">O</button><button class="sm bx" data-bulk="X">X</button><button class="sm" data-bulk="clear">선택 해제</button></div></div>'
     : (rows.length ? '<div class="hint" style="margin:0 0 6px">왼쪽 칸을 체크하면 여러 건을 한 번에 처리할 수 있습니다. 맨 위 칸을 체크하면 이 탭 전체가 선택됩니다.</div>' : '');
   if(el.dataset.h!==h){ el.dataset.h=h; el.innerHTML=h; }
 }
@@ -4559,6 +4559,13 @@ async function runBulk(k){
   if(k==='del'){ pick=its.filter(it=>view(it)==='cancel'); if(!pick.length){ toast('출고 전 취소 건만 삭제할 수 있습니다.'); return; }
     try{ await removeItems(pick.map(it=>it.id)); toast(pick.length+'건을 삭제했습니다.'+(its.length>pick.length?' (취소건이 아닌 '+(its.length-pick.length)+'건은 건너뜀)':'')); }catch(err){ toast('삭제하지 못했습니다.'); }
     S.sel.clear(); renderAdmin(); return; }
+  if(k==='xl'){ if(!window.XLSX||!S.dl){ toast('이 화면에서는 파일 저장을 쓸 수 없습니다. PC 브라우저에서 열어 주세요.'); return; }
+    const VN={pending:'확인 대기',unconf:'미확인',O:'출고가능',X:'리오더·RT 정하기',wait:'지연건',so:'품절취소',cancel:'출고 전 취소'};
+    const PN={reorder:'리오더',rt:'RT',soldout:'품절취소 연락',hold:'확인 필요'};
+    const head=['채널','주문번호','사방넷 주문번호','수령자','연락처','상품명','상품코드','옵션','수량','구분','상태','처리','송장번호','메모'];
+    const aoa=[head].concat(its.map(it=>[it.channel||'', ord(it.id,'orderNo')||'', sbNoOf(it.id)||'', ord(it.id,'recipient')||'', ord(it.id,'phone')||'', it.product||'', codeOf(it)||'', it.option||'', it.qty||'', it.bundleSize>1?'합배송 '+(it.bundleNo||''):'단품', VN[view(it)]||view(it)||'', PN[it.xPlan]||'', it.invoice||'', it.memo||'']));
+    try{ const ok=await saveXlsx(aoa,'선택','선택주문_'+(VN[S.atab]||S.atab||'')+'_'+today()+'.xlsx'); if(ok) toast(its.length+'건을 엑셀로 받았습니다.'); }catch(e){ toast('파일을 저장하지 못했습니다.'); }
+    return; }
   if(k==='wb'){ const ok=await download('O','운송장대상_선택', new Set(S.sel)); if(ok) toast('선택한 건만 운송장 엑셀로 받았습니다.'); return; }
   if(k==='ship'){ pick=its.filter(it=>view(it)==='O'); if(!pick.length){ toast('출고가능(O) 건만 출고완료할 수 있습니다.'); return; }
     const hy=pick.filter(it=>isHy(it) && !it.hyDone); if(hy.length) await pool(hy.map(it=>it.id),4,id=>act.hyDone(id));
