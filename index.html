@@ -411,7 +411,7 @@ body{padding-bottom:calc(80px + env(safe-area-inset-bottom,0px))}
             <button class="sm bx" id="wipe" data-on="all">전체 지우기</button>
           </div>
           <div id="aTabNote" style="margin-bottom:10px"></div>
-          <div class="stools" id="aSearch" hidden><input type="search" id="aQ" placeholder="상품명 · 주문번호 · 수령자 · 상품코드 검색" aria-label="지연건 검색"></div>
+          <div class="stools" id="aSearch" hidden><input type="search" id="aQ" placeholder="상품명 · 주문번호 · 수령자 · 상품코드 · 송장번호 검색" aria-label="주문 검색"></div>
                 <div id="stockBox" class="note stockbox" hidden>
                   <div class="field" style="margin:0">
                     <label for="stockFile">창고 재고 파일 (창고매장재고) — 올리면 상품마다 본사창고·타매장 재고가 보입니다</label>
@@ -3600,9 +3600,9 @@ function renderAdmin(){
     if(cs.length>1) achHtml='<div class="row" style="margin-bottom:10px;gap:6px;flex-wrap:wrap"><span class="hint" style="align-self:center">채널</span><button class="sm '+(S.ach==='all'?'pri':'')+'" data-ach="all">전체 '+p0.length+'</button>'+cs.map(c=>'<button class="sm '+(S.ach===c?'pri':'')+'" data-ach="'+esc(c)+'">'+esc(c)+' '+cnt[c]+'</button>').join('')+'</div>'; }
   const oTab=S.atab==='O'||S.atab==='hy';
   if(oTab){ const k=it=>(it.sentAt||0), dir=S.osort==='old'?1:-1; rows.sort((a,b)=>(k(a)-k(b))*dir || (a.id<b.id?-dir:a.id>b.id?dir:0)); }
-  $('#aSearch').hidden=S.atab!=='wait';
-  const aq=S.atab==='wait' ? String(S.aq||'').trim().toLowerCase().replace(/\s+/g,' ') : '';
-  if(aq){ const hit=it=>[it.product,it.option,codeOf(it),ord(it.id,'orderNo'),ord(it.id,'recipient'),it.memo,it.rtFrom].join(' ').toLowerCase().includes(aq);
+  $('#aSearch').hidden=false;
+  const aq=String(S.aq||'').trim().toLowerCase().replace(/\s+/g,' ');
+  if(aq){ const hit=it=>[it.product,it.option,codeOf(it),ord(it.id,'orderNo'),sbNoOf(it.id),ord(it.id,'recipient'),it.memo,it.rtFrom,it.invoice,it.channel].join(' ').toLowerCase().includes(aq);
     for(let i=rows.length-1;i>=0;i--) if(!hit(rows[i])) rows.splice(i,1); }
   const hyTodo=by('hy').filter(it=>!it.hyDone);
   $('#aTabNote').innerHTML = achHtml + (S.atab==='hy' ? '<div class="note">더현대하이는 홈페이지에 로그인해서 아래 주문의 [출고가능]을 누르고 송장을 출력하세요. 처리한 주문은 [홈페이지 처리함]을 누르면 [출고완료]를 할 수 있습니다.'+(hyTodo.length?' <button class="sm" id="copyHy">미처리 주문번호 '+hyTodo.length+'개 복사</button>':'')+' <button class="sm pri" id="dlHyRaw">출고가능 원본 엑셀 받기 ('+by('hy').length+'건)</button>'+'</div>'
