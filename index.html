@@ -4563,8 +4563,9 @@ async function runBulk(k){
   if(k==='xl'){ if(!window.XLSX||!S.dl){ toast('이 화면에서는 파일 저장을 쓸 수 없습니다. PC 브라우저에서 열어 주세요.'); return; }
     const VN={pending:'확인 대기',unconf:'미확인',O:'출고가능',X:'리오더·RT 정하기',wait:'지연건',so:'품절취소',cancel:'출고 전 취소'};
     const PN={reorder:'리오더',rt:'RT',soldout:'품절취소 연락',hold:'확인 필요'};
-    const head=['채널','주문번호','사방넷 주문번호','수령자','연락처','상품명','상품코드','옵션','수량','구분','상태','처리','송장번호','메모'];
-    const aoa=[head].concat(its.map(it=>[it.channel||'', ord(it.id,'orderNo')||'', sbNoOf(it.id)||'', ord(it.id,'recipient')||'', ord(it.id,'phone')||'', it.product||'', codeOf(it)||'', it.option||'', it.qty||'', it.bundleSize>1?'합배송 '+(it.bundleNo||''):'단품', VN[view(it)]||view(it)||'', PN[it.xPlan]||'', it.invoice||'', it.memo||'']));
+    const oh=(id,names)=>{ const o=S.orders.get(id); if(!o) return ''; for(const n of names){ const i=o.header.findIndex(h=>String(h||'').replace(/\s/g,'')===n); if(i>=0 && String(o.raw[i]||'').trim()) return o.raw[i]; } return ''; };
+    const head=['채널','주문번호','사방넷 주문번호','주문자','주문자 연락처','수령자','수령자 연락처','상품명','상품코드','옵션','수량','구분','상태','처리','송장번호','메모'];
+    const aoa=[head].concat(its.map(it=>[it.channel||'', ord(it.id,'orderNo')||'', sbNoOf(it.id)||'', oh(it.id,['주문자명','주문자','구매자명']), oh(it.id,['주문자전화번호1','주문자전화번호2','주문자연락처','주문자휴대폰번호','전화번호']), ord(it.id,'recipient')||'', ord(it.id,'phone')||'', it.product||'', codeOf(it)||'', it.option||'', it.qty||'', it.bundleSize>1?'합배송 '+(it.bundleNo||''):'단품', VN[view(it)]||view(it)||'', PN[it.xPlan]||'', it.invoice||'', it.memo||'']));
     try{ const ok=await saveXlsx(aoa,'선택','선택주문_'+(VN[S.atab]||S.atab||'')+'_'+today()+'.xlsx'); if(ok) toast(its.length+'건을 엑셀로 받았습니다.'); }catch(e){ toast('파일을 저장하지 못했습니다.'); }
     return; }
   if(k.startsWith('c_')){ const v=k.slice(2); pick=its.filter(it=>it.xPlan==='soldout'&&!it.cancelled&&!it.shipped); if(!pick.length){ toast('품절취소 건만 표시할 수 있습니다.'); return; }
