@@ -3595,7 +3595,7 @@ function renderAdmin(){
     if(S.wday!=='all') for(let i=rows.length-1;i>=0;i--) if(dKey(rows[i])!==S.wday) rows.splice(i,1);
     rows.sort((a,b)=>dKey(a)<dKey(b)?-1:dKey(a)>dKey(b)?1:0); }
   let achHtml='';
-  if(S.atab==='pending'){ const p0=by('pending'), cnt={}; p0.forEach(it=>{ const c=it.channel||'기타'; cnt[c]=(cnt[c]||0)+1; }); const cs=Object.keys(cnt).sort((a,b)=>cnt[b]-cnt[a]);
+  if(S.atab==='pending'||S.atab==='so'){ const p0=by(S.atab), cnt={}; p0.forEach(it=>{ const c=it.channel||'기타'; cnt[c]=(cnt[c]||0)+1; }); const cs=Object.keys(cnt).sort((a,b)=>cnt[b]-cnt[a]);
     if(S.ach!=='all' && !cnt[S.ach]) S.ach='all';
     if(S.ach!=='all') for(let i=rows.length-1;i>=0;i--) if((rows[i].channel||'기타')!==S.ach) rows.splice(i,1);
     if(cs.length>1) achHtml='<div class="row" style="margin-bottom:10px;gap:6px;flex-wrap:wrap"><span class="hint" style="align-self:center">채널</span><button class="sm '+(S.ach==='all'?'pri':'')+'" data-ach="all">전체 '+p0.length+'</button>'+cs.map(c=>'<button class="sm '+(S.ach===c?'pri':'')+'" data-ach="'+esc(c)+'">'+esc(c)+' '+cnt[c]+'</button>').join('')+'</div>'; }
