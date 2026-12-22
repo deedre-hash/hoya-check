@@ -4018,7 +4018,7 @@ function renderMonth(){
   if(!S.msel) S.msel=new Set();
   { const vis=new Set(a.map(r=>r.id+'|'+r.day)); [...S.msel].forEach(k=>{ if(!vis.has(k)) S.msel.delete(k); }); }
   const mAll=a.length>0&&a.every(r=>S.msel.has(r.id+'|'+r.day));
-  $('#mBulk').innerHTML=S.msel.size?'<b>선택한 '+S.msel.size+'건</b><span class="hint">출고일을</span><input type="date" id="mBulkDay" value="'+esc(S.mBulkDay||'')+'" style="height:32px"><span class="hint">로</span><button class="sm pri" id="mBulkGo">출고일 변경</button><button class="sm" id="mBulkClr">선택 해제</button>':'<span class="hint">줄 왼쪽 체크칸을 골라 여러 건의 출고일을 한 번에 바꿀 수 있습니다.</span>';
+  $('#mBulk').innerHTML=S.msel.size?'<b>선택한 '+S.msel.size+'건</b><span class="hint">출고일을</span><input type="date" id="mBulkDay" value="'+esc(S.mBulkDay||'')+'" style="height:32px"><span class="hint">로</span><button class="sm pri" id="mBulkGo">출고일 변경</button><button class="sm bx" id="mBulkUn">출고완료 취소</button><button class="sm" id="mBulkClr">선택 해제</button>':'<span class="hint">줄 왼쪽 체크칸을 골라 여러 건의 출고일을 한 번에 바꿀 수 있습니다.</span>';
   $('#mTable').innerHTML='<thead><tr><th><label class="ck"><input type="checkbox" id="mSelAll"'+(mAll?' checked':'')+' aria-label="전체 선택"> 출고일</label></th><th>채널</th><th>상품 / 옵션</th><th>수량</th><th>금액</th><th>주문번호</th><th>송장번호</th><th>처리</th></tr></thead><tbody>'+
     (a.length?a.map(r=>'<tr data-id="'+esc(r.id)+'" data-day="'+esc(r.day)+'">'+
       '<td data-l="출고일"><label class="ck"><input type="checkbox" data-msel'+(S.msel.has(r.id+'|'+r.day)?' checked':'')+' aria-label="선택"> '+esc(r.day)+'</label></td>'+
@@ -4092,6 +4092,12 @@ $('#mTable').addEventListener('change', e => {
 $('#mBulk').addEventListener('change', e => { if(e.target.id==='mBulkDay') S.mBulkDay=e.target.value; });
 $('#mBulk').addEventListener('click', async e => {
   if(e.target.id==='mBulkClr'){ S.msel.clear(); renderMonth(); return; }
+  if(e.target.id==='mBulkUn'){ const keys=[...S.msel]; if(!keys.length) return; if(!arm(e.target,'한 번 더 누르면 '+keys.length+'건 출고완료 취소')) return;
+    e.target.disabled=true; const byDay=new Map(); keys.forEach(k=>{ const i=k.lastIndexOf('|'), id=k.slice(0,i), d=k.slice(i+1); (byDay.get(d)||byDay.set(d,[]).get(d)).push(id); });
+    let n=0, fail=0;
+    for(const [d,ids] of byDay){ try{ const ref=S.db.doc('shipped/'+d), snap=await ref.get(); if(snap.exists){ const rows=Object.assign({}, snap.data().rows); ids.forEach(id=>delete rows[id]); await w(()=>ref.set({month:snap.data().month, rows})); }
+        await pool(ids.filter(id=>S.items.has(id)),3,id=>w(()=>S.db.doc('items/'+id).update({shipped:false, shippedAt:0}))); n+=ids.length; }catch(err){ fail+=ids.length; } }
+    S.msel.clear(); renderMonth(); toast(n+'건 출고완료를 취소했습니다. 주문 관리의 운송장 대상으로 돌아갔습니다.'+(fail?' (실패 '+fail+'건 · 다시 눌러 주세요)':'')); return; }
   if(e.target.id!=='mBulkGo') return;
   const b=e.target, to=$('#mBulkDay').value; S.mBulkDay=to;
   if(!/^\d{4}-\d\d-\d\d$/.test(to)){ toast('바꿀 날짜를 먼저 골라 주세요.'); return; }
