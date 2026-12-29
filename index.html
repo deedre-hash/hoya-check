@@ -3778,15 +3778,15 @@ function hyDiff(d){
   const back=old.slice(); old=[];
   return {add, keep, keepRow, left, back, old, ship:gone.filter(isShip), cancel:gone.filter(it=>!isShip(it)), noNo:mine.filter(it=>!ord(it.id,'orderNo') && !['done','cancel'].includes(view(it))).length};
 }
-/* 사방넷(네이버·카카오·쿠팡 등) 파일: 이미 사이트에 있는 주문(채널+주문번호+상품+옵션 같음)은 빼고 새 주문만 보낸다 */
+/* 사방넷(네이버·카카오·쿠팡 등) 파일: 이미 사이트에 있는 주문(채널+주문번호+상품명 같음)은 빼고 새 주문만 보낸다 */
 function sbDiff(d){
   const oc=d.cols&&d.cols.orderNo;
   if(!S.items || !(S.orders&&S.orders.size) || !(oc>=0)) return null;
   const live=new Map(), used=new Set();
-  sorted().forEach(it=>{ if(isHy(it)||it.ex) return; const no=ord(it.id,'orderNo'); if(!no) return; const k=it.channel+'|'+hyKey(no,it.product,it.option); if(!live.has(k)) live.set(k,[]); live.get(k).push(it); });
+  sorted().forEach(it=>{ if(isHy(it)||it.ex) return; const no=ord(it.id,'orderNo'); if(!no) return; const k=it.channel+'|'+hyKey(no,it.product,''); if(!live.has(k)) live.set(k,[]); live.get(k).push(it); });
   const add=[], dup=[];
   d.rows.forEach(r=>{ const no=r.raw[oc]; if(!String(no||'').trim()){ add.push(r); return; }
-    const it=(live.get(r.channel+'|'+hyKey(no,r.product,r.option))||[]).find(x=>!used.has(x.id));
+    const it=(live.get(r.channel+'|'+hyKey(no,r.product,''))||[]).find(x=>!used.has(x.id));
     if(it){ used.add(it.id); dup.push([r,it]); } else add.push(r); });
   return {add, dup};
 }
