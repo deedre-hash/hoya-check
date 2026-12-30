@@ -3896,15 +3896,20 @@ $('#cxFile').addEventListener('change', async e => {
     const p=parseRows(await readAoa(f)); if(p.cols.orderNo<0) throw new Error('주문번호 칸을 찾지 못했습니다');
     const items=sorted(), byNo=new Map();
     items.forEach(it=>{ const no=normT(ord(it.id,'orderNo')); if(no){ if(!byNo.has(no)) byNo.set(no,[]); byNo.get(no).push(it); } });
-    const hit=new Map(), miss=[], already=[], shipped=[];
+    const hit=new Map(), miss=[], already=[], shipped=[], unsure=[];
+    /* 상품코드: 상품명 끝 괄호 속 코드 (예 1000088232, 116Q124U218) */
+    const pCode=t=>{ const m=String(t||'').match(/\(([0-9A-Za-z]{8,})\)?\s*$/)||String(t||'').match(/\(([0-9A-Za-z]{8,})\)/); return m?m[1].toUpperCase():''; };
     p.rows.forEach(r=>{ const no=normT(r.raw[p.cols.orderNo]); if(!no) return; let list=byNo.get(no)||[];
-      if(list.length>1){ const same=list.filter(it=>normT(it.product)===normT(r.product)); if(same.length) list=same; }
       if(!list.length){ miss.push(no); return; }
+      /* 한 주문에 상품이 여러 줄이면 상품명 → 상품코드 순으로 그 상품만 찾는다. 못 찾으면 아무것도 표시하지 않고 '확인 필요'로만 보여줌 */
+      if(list.length>1){ let same=list.filter(it=>normT(it.product)===normT(r.product)); const c=pCode(r.product);
+        if(!same.length && c) same=list.filter(it=>pCode(it.product)===c);
+        if(!same.length){ unsure.push(no+' · '+normT(r.product)); return; } list=same; }
       list.forEach(it=>{ if(it.cancelled) already.push(it); else if(view(it)==='done') shipped.push(it); else hit.set(it.id,it); }); });
     const hs=[...hit.values()], ret=[...new Map(shipped.filter(it=>!it.returned).map(it=>[it.id,it])).values()];
     S.cx=hs.map(it=>it.id); S.cxRet=ret.map(it=>it.id);
     el.innerHTML='<b>취소 파일 '+p.rows.length+'줄</b> · 사이트에서 찾은 주문 <b>'+hs.length+'건</b> (지연건 '+hs.filter(delayed).length+' · 그 외 '+hs.filter(it=>!delayed(it)).length+')'
-      +(already.length?' · 이미 취소 '+already.length:'')+(ret.length?' · <span style="color:var(--no)">이미 출고완료 '+ret.length+'건 → 반품으로 표시하고 매출에서 뺌</span>':'')+(shipped.length>ret.length?' · 이미 반품 '+(shipped.length-ret.length):'')+(miss.length?' · 사이트에 없는 주문 '+miss.length+'건(무시)':'')
+      +(already.length?' · 이미 취소 '+already.length:'')+(ret.length?' · <span style="color:var(--no)">이미 출고완료 '+ret.length+'건 → 반품으로 표시하고 매출에서 뺌</span>':'')+(shipped.length>ret.length?' · 이미 반품 '+(shipped.length-ret.length):'')+(miss.length?' · 사이트에 없는 주문 '+miss.length+'건(무시)':'')+(unsure.length?'<div style="color:var(--no);margin-top:4px">상품을 못 맞춘 줄 '+unsure.length+'건 → 손대지 않음 (직접 확인): '+unsure.slice(0,10).map(esc).join(' / ')+(unsure.length>10?' …':'')+'</div>':'')
       +(hs.length?'<ul style="margin:6px 0 0;padding-left:18px">'+hs.slice(0,40).map(it=>'<li>'+esc(it.channel)+' · '+esc(it.product)+' · 수량 '+esc(it.qty)+(delayed(it)?' · <b>지연건</b>':'')+'</li>').join('')+(hs.length>40?'<li>…외 '+(hs.length-40)+'건</li>':'')+'</ul>':'')
       +(ret.length?'<div style="margin-top:6px;color:var(--no)">반품 처리: '+ret.map(it=>esc(it.channel)+' · '+esc(it.product)+' ('+esc(dLabel(it.shipDay))+' 출고)').join(', ')+'</div>':'');
     $('#cxApply').disabled=!(hs.length||ret.length);
