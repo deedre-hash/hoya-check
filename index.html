@@ -4937,6 +4937,14 @@ async function fillUnret(){
       await pool(l,4,id=>w(()=>S.db.doc('items/'+id).update({unret:false, returned:false, returnedAt:0}))); } }catch(e){}
   S.urBusy=false;
 }
+/* 중복 사본 정리: items에 dupUnship 표시가 있으면 관리자 화면이 출고완료 기록에서 빼고 취소로 옮김 (매출 두 번 잡힌 것 정리) */
+async function fillDupUnship(){
+  if(S.duBusy || !S.isAdmin || !S.db || !S.items) return;
+  const l=[]; S.items.forEach((v,id)=>{ if(v.dupUnship) l.push(id); }); if(!l.length) return; S.duBusy=true;
+  try{ for(const id of l){ const v=S.items.get(id); if(v.shipped) await unship(id, v.shipDay, true);
+      await w(()=>S.db.doc('items/'+id).update({dupUnship:false, shipped:false, shippedAt:0, cancelled:true, cancelledAt:Date.now(), restocked:true})); } }catch(e){}
+  S.duBusy=false;
+}
 async function removeItems(ids){
   await foldTaken(ids);
   const gone=new Set(ids);
@@ -5064,7 +5072,7 @@ function startAdminData(){
   watchMonth(today().slice(0,7));
   S.db.collection('shipped').onSnapshot(q=>{ const a=[], lg=new Map(); q.docs.forEach(d=>{ const x=d.data(), r=x.rows||{}; if(d.id.startsWith('log_')){ lg.set(d.id,{logMonth:x.logMonth||'', rows:r}); return; } Object.keys(r).forEach(id=>a.push(Object.assign({id, day:d.id, month:x.month||d.id.slice(0,7)}, r[id]))); }); S.allShip=a; S.shipLog=lg; renderSales(); syncShipLog(); }, ()=>{});
   S.db.collection('sales').onSnapshot(q=>{ const m={}; q.docs.forEach(d=>m[d.id]=(d.data().punched)||{}); S.sales=m; renderSales(); }, ()=>{});
-  S.db.collection('orders').onSnapshot(q=>{ const m=new Map(); q.docs.forEach(d=>{ const o=d.data(); Object.keys(o.rows||{}).forEach(id=>m.set(id,{header:o.header||[], cols:o.cols||{}, raw:o.rows[id], chunk:d.id})); }); S.orders=m; render(); fillBk(); fillHyEx(); fillUnret(); }, ()=>{});
+  S.db.collection('orders').onSnapshot(q=>{ const m=new Map(); q.docs.forEach(d=>{ const o=d.data(); Object.keys(o.rows||{}).forEach(id=>m.set(id,{header:o.header||[], cols:o.cols||{}, raw:o.rows[id], chunk:d.id})); }); S.orders=m; render(); fillBk(); fillHyEx(); fillUnret(); fillDupUnship(); }, ()=>{});
 }
 $('#lockForm').addEventListener('submit', async e => {
   e.preventDefault();
@@ -5114,7 +5122,7 @@ async function start(){
   db.collection('images').onSnapshot(q=>{ const m={}; q.docs.forEach(d=>m[d.id]=d.data()); S.imgs=m; render(); }, ()=>{});
   db.collection('shelf').onSnapshot(q=>{ const sh={m:{}, b:{}, meta:null, metaB:null, ids:[]}; q.docs.forEach(d=>{ const v=d.data(); sh.ids.push(d.id); if(d.id==='meta-m') sh.meta=v; else if(d.id==='meta-b') sh.metaB=v; else if(d.id[0]==='m') Object.assign(sh.m, v.map||{}); else if(d.id[0]==='b') Object.assign(sh.b, v.map||{}); }); S.shelf=sh; const si=$('#shelfInfo'); if(si && !/중/.test(si.textContent)) si.textContent = sh.meta ? '지금 쓰는 매대 파일: '+(sh.meta.when||new Date(sh.meta.at).toLocaleString('ko-KR'))+' 기준 · '+Object.keys(sh.m).length.toLocaleString('ko-KR')+'개 상품'+(sh.metaB?'':' · 창고 재고 파일을 한 번 올려야 GRC 코드로 찾을 수 있습니다') : ''; render(); }, ()=>{});
   db.doc('config/main').onSnapshot(s=>{ if(s.exists) S.cfg=Object.assign({staff:[],lockMin:10,deadlineAt:0,closedAt:0}, s.data()); render(); }, dead);
-  db.collection('items').onSnapshot(q=>{ const m=new Map(), bc=new Map(), sc=new Map(); q.docs.forEach(d=>{ const v=d.data(); m.set(d.id,v); if(!v.cancelled && !v.shipped){ if(v.bk) bc.set(v.bk,(bc.get(v.bk)||0)+1); else { const k=sbK(d.id,v); if(k) sc.set(k,(sc.get(k)||0)+1); } } }); S.items=m; S.bkCnt=bc; S.sbCnt=sc; fillBk(); fillHyEx(); fillUnret();
+  db.collection('items').onSnapshot(q=>{ const m=new Map(), bc=new Map(), sc=new Map(); q.docs.forEach(d=>{ const v=d.data(); m.set(d.id,v); if(!v.cancelled && !v.shipped){ if(v.bk) bc.set(v.bk,(bc.get(v.bk)||0)+1); else { const k=sbK(d.id,v); if(k) sc.set(k,(sc.get(k)||0)+1); } } }); S.items=m; S.bkCnt=bc; S.sbCnt=sc; fillBk(); fillHyEx(); fillUnret(); fillDupUnship();
     if(!q.metadata.fromCache || q.docs.length){ if(!S.loaded||!q.metadata.fromCache){ clearTimeout(slow); if(!$('#note').hidden && S.loaded===false) note(''); } S.loaded=true; if(!q.metadata.fromCache) note(''); }
     render(); autoReorder(); }, dead);
   if(S.isAdmin) db.doc('secure/admin').onSnapshot(snap=>{
