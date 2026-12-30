@@ -4919,6 +4919,19 @@ async function fillHyEx(){
   if(!todo.length) return; S.exBusy=true;
   try{ await pool(todo,4,id=>w(()=>S.db.doc('items/'+id).update({hyEx:true}))); }catch(e){} S.exBusy=false;
 }
+/* 반품으로 잘못 표시된 교환건 되돌리기: items에 unret 표시가 있으면 관리자 화면이 출고완료 기록(shipped)의 반품 표시를 지워 매출에 다시 넣음 */
+async function fillUnret(){
+  if(S.urBusy || !S.isAdmin || !S.db || !S.items) return;
+  const byDay=new Map();
+  S.items.forEach((v,id)=>{ if(!v.unret || !v.shipDay) return; if(!byDay.has(v.shipDay)) byDay.set(v.shipDay,[]); byDay.get(v.shipDay).push(id); });
+  if(!byDay.size) return; S.urBusy=true;
+  try{ for(const [d,l] of byDay){ const ref=S.db.doc('shipped/'+d), snap=await ref.get();
+      if(snap.exists){ const rows=Object.assign({}, snap.data().rows);
+        l.forEach(id=>{ if(rows[id]){ const r=Object.assign({}, rows[id]); delete r.returned; delete r.returnedAt; rows[id]=r; } });
+        await w(()=>ref.set({month:snap.data().month, rows})); }
+      await pool(l,4,id=>w(()=>S.db.doc('items/'+id).update({unret:false, returned:false, returnedAt:0}))); } }catch(e){}
+  S.urBusy=false;
+}
 async function removeItems(ids){
   await foldTaken(ids);
   const gone=new Set(ids);
@@ -5046,7 +5059,7 @@ function startAdminData(){
   watchMonth(today().slice(0,7));
   S.db.collection('shipped').onSnapshot(q=>{ const a=[], lg=new Map(); q.docs.forEach(d=>{ const x=d.data(), r=x.rows||{}; if(d.id.startsWith('log_')){ lg.set(d.id,{logMonth:x.logMonth||'', rows:r}); return; } Object.keys(r).forEach(id=>a.push(Object.assign({id, day:d.id, month:x.month||d.id.slice(0,7)}, r[id]))); }); S.allShip=a; S.shipLog=lg; renderSales(); syncShipLog(); }, ()=>{});
   S.db.collection('sales').onSnapshot(q=>{ const m={}; q.docs.forEach(d=>m[d.id]=(d.data().punched)||{}); S.sales=m; renderSales(); }, ()=>{});
-  S.db.collection('orders').onSnapshot(q=>{ const m=new Map(); q.docs.forEach(d=>{ const o=d.data(); Object.keys(o.rows||{}).forEach(id=>m.set(id,{header:o.header||[], cols:o.cols||{}, raw:o.rows[id], chunk:d.id})); }); S.orders=m; render(); fillBk(); fillHyEx(); }, ()=>{});
+  S.db.collection('orders').onSnapshot(q=>{ const m=new Map(); q.docs.forEach(d=>{ const o=d.data(); Object.keys(o.rows||{}).forEach(id=>m.set(id,{header:o.header||[], cols:o.cols||{}, raw:o.rows[id], chunk:d.id})); }); S.orders=m; render(); fillBk(); fillHyEx(); fillUnret(); }, ()=>{});
 }
 $('#lockForm').addEventListener('submit', async e => {
   e.preventDefault();
@@ -5096,7 +5109,7 @@ async function start(){
   db.collection('images').onSnapshot(q=>{ const m={}; q.docs.forEach(d=>m[d.id]=d.data()); S.imgs=m; render(); }, ()=>{});
   db.collection('shelf').onSnapshot(q=>{ const sh={m:{}, b:{}, meta:null, metaB:null, ids:[]}; q.docs.forEach(d=>{ const v=d.data(); sh.ids.push(d.id); if(d.id==='meta-m') sh.meta=v; else if(d.id==='meta-b') sh.metaB=v; else if(d.id[0]==='m') Object.assign(sh.m, v.map||{}); else if(d.id[0]==='b') Object.assign(sh.b, v.map||{}); }); S.shelf=sh; const si=$('#shelfInfo'); if(si && !/중/.test(si.textContent)) si.textContent = sh.meta ? '지금 쓰는 매대 파일: '+(sh.meta.when||new Date(sh.meta.at).toLocaleString('ko-KR'))+' 기준 · '+Object.keys(sh.m).length.toLocaleString('ko-KR')+'개 상품'+(sh.metaB?'':' · 창고 재고 파일을 한 번 올려야 GRC 코드로 찾을 수 있습니다') : ''; render(); }, ()=>{});
   db.doc('config/main').onSnapshot(s=>{ if(s.exists) S.cfg=Object.assign({staff:[],lockMin:10,deadlineAt:0,closedAt:0}, s.data()); render(); }, dead);
-  db.collection('items').onSnapshot(q=>{ const m=new Map(), bc=new Map(), sc=new Map(); q.docs.forEach(d=>{ const v=d.data(); m.set(d.id,v); if(!v.cancelled && !v.shipped){ if(v.bk) bc.set(v.bk,(bc.get(v.bk)||0)+1); else { const k=sbK(d.id,v); if(k) sc.set(k,(sc.get(k)||0)+1); } } }); S.items=m; S.bkCnt=bc; S.sbCnt=sc; fillBk(); fillHyEx();
+  db.collection('items').onSnapshot(q=>{ const m=new Map(), bc=new Map(), sc=new Map(); q.docs.forEach(d=>{ const v=d.data(); m.set(d.id,v); if(!v.cancelled && !v.shipped){ if(v.bk) bc.set(v.bk,(bc.get(v.bk)||0)+1); else { const k=sbK(d.id,v); if(k) sc.set(k,(sc.get(k)||0)+1); } } }); S.items=m; S.bkCnt=bc; S.sbCnt=sc; fillBk(); fillHyEx(); fillUnret();
     if(!q.metadata.fromCache || q.docs.length){ if(!S.loaded||!q.metadata.fromCache){ clearTimeout(slow); if(!$('#note').hidden && S.loaded===false) note(''); } S.loaded=true; if(!q.metadata.fromCache) note(''); }
     render(); autoReorder(); }, dead);
   if(S.isAdmin) db.doc('secure/admin').onSnapshot(snap=>{
