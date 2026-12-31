@@ -418,6 +418,11 @@ body{padding-bottom:calc(80px + env(safe-area-inset-bottom,0px))}
                     <input type="file" id="stockFile" accept=".xlsx,.xls">
                   </div>
                   <div id="stockInfo"></div>
+                  <div class="field" style="margin:8px 0 0">
+                    <label for="wmsFile">WMS 재고 파일 — 본사 가용수량이 있을 때만 리오더할 수 있습니다 (가용 0 = 품절취소)</label>
+                    <input type="file" id="wmsFile" accept=".xlsx,.xls">
+                  </div>
+                  <div id="wmsInfo"></div>
                 </div><div id="bulkBar"></div><div class="tw"><table id="aTable" class="rt"></table></div>
         </div>
       </div>
@@ -3620,19 +3625,21 @@ function renderAdmin(){
     for(let i=rows.length-1;i>=0;i--) if(!hit(rows[i])) rows.splice(i,1); }
   const hyTodo=by('hy').filter(it=>!it.hyDone);
   $('#aTabNote').innerHTML = achHtml + (S.atab==='hy' ? '<div class="note">더현대하이는 홈페이지에 로그인해서 아래 주문의 [출고가능]을 누르고 송장을 출력하세요. 처리한 주문은 [홈페이지 처리함]을 누르면 [출고완료]를 할 수 있습니다.'+(hyTodo.length?' <button class="sm" id="copyHy">미처리 주문번호 '+hyTodo.length+'개 복사</button>':'')+' <button class="sm pri" id="dlHyRaw">출고가능 원본 엑셀 받기 ('+by('hy').length+'건)</button>'+'</div>'
-    : S.atab==='X' ? (()=>{ const x=by('X'), c=k=>x.filter(it=>(it.xPlan||'')===k).length; return '<div class="hint">리오더 입고 대기 '+c('reorder')+' · RT 입고 대기 '+c('rt')+' · 품절취소 연락 '+c('soldout')+' · 아직 안 정함 '+c('')+'. [리오더 파일]·[RT 지시 파일]은 아직 받지 않은 건만 담고, 받은 뒤에는 [입고 대기] 탭으로 넘어가 입고일을 관리합니다. <button class="sm" id="againRo">오늘 리오더 파일 다시 받기</button> <button class="sm" id="againRt">오늘 RT 파일 다시 받기</button>'+(S.stock?' <button class="sm" id="allRo">본사창고 재고 있는 미정 건 모두 리오더로</button>':'')+(S.stock&&x.some(noHq)?' <button class="sm bx" id="allSo">본사창고 없는 미정 '+x.filter(noHq).length+'건 모두 품절취소 연락으로</button>':'')+'</div>'; })()
+    : S.atab==='X' ? (()=>{ const x=by('X'), c=k=>x.filter(it=>(it.xPlan||'')===k).length; return '<div class="hint">리오더 입고 대기 '+c('reorder')+' · RT 입고 대기 '+c('rt')+' · 품절취소 연락 '+c('soldout')+' · 아직 안 정함 '+c('')+'. [리오더 파일]·[RT 지시 파일]은 아직 받지 않은 건만 담고, 받은 뒤에는 [입고 대기] 탭으로 넘어가 입고일을 관리합니다. <button class="sm" id="againRo">오늘 리오더 파일 다시 받기</button> <button class="sm" id="againRt">오늘 RT 파일 다시 받기</button>'+(S.stock&&S.wms?' <button class="sm" id="allRo">WMS 가용 있는 미정 건 모두 리오더로</button>':'')+(S.stock&&x.some(noHq)?' <button class="sm bx" id="allSo">WMS 가용 0인 미정 '+x.filter(noHq).length+'건 모두 품절취소 연락으로</button>':'')+'</div>'; })()
     : S.atab==='wait' ? (()=>{ const w0=by('wait'), cnt={}; w0.forEach(it=>{ const k=dKey(it); cnt[k]=(cnt[k]||0)+1; });
         const ks=Object.keys(cnt).sort(); const late=k=>k[0]==='1'&&k.slice(1)<today();
         const chips='<div class="row" style="margin-top:8px"><button class="sm '+(S.wday==='all'?'pri':'')+'" data-wday="all">전체 '+w0.length+'</button>'+ks.map(k=>'<button class="sm '+(S.wday===k?'pri':late(k)||k==='6'?'bx':'')+'" data-wday="'+k+'">'+esc(dName(k))+' '+cnt[k]+(late(k)?' · 지남':'')+'</button>').join('')+'</div>';
         const day=S.wday!=='all' && S.wday[0]==='1';
         return '<div class="note">신규주문이 그날 못 나가서 리오더·RT·취소연락·확인필요로 정해지면 여기로 넘어옵니다. 날짜를 누르면 그날 들어올 주문만 봅니다. 매장 화면 [지연건] 탭에서 직원이 O(왔음)/X(아직 없음)를 누릅니다. O는 바로 운송장 대상(단품)으로 가고, X는 다음 날 다시 확인 목록에 나옵니다.'+chips+(day?'<div class="row" style="margin-top:8px"><button class="sm" id="dlDay">'+esc(dLabel(S.wday.slice(1)))+' 찾을 목록 엑셀</button></div>':'')+'</div>'; })()
-    : S.atab==='so' ? '<div class="note">리오더(본사 재고 없음)도 RT(다른 매장 재고 없음)도 안 되는 주문입니다. 고객에게 취소 연락 후 [취소 소통 완료]를 눌러 주세요. 창고 파일을 올려 두면 이런 주문은 자동으로 여기로 옵니다.</div>'
+    : S.atab==='so' ? '<div class="note">WMS 가용 0이라 리오더가 안 되고 RT(다른 매장 재고)도 없는 주문입니다. 채널에서 상품을 내리고, 고객에게 취소 연락 후 [취소 소통 완료]를 눌러 주세요. 창고 파일과 WMS 파일을 둘 다 올리면 이런 주문은 자동으로 여기로 옵니다.</div>'
     : S.atab==='iv' ? (()=>{ const l=by('iv'), ok=l.filter(it=>view(it)==='pending'||view(it)==='unconf'||canOX(it)), so=l.filter(it=>it.xPlan==='soldout').length;
         return '<div class="note">송장번호가 붙었는데 아직 O(출고가능)가 아닌 주문입니다. 확인 대기는 O로, 리오더·RT·확인 필요·품절취소로 정한 주문은 입고된 것으로 보고 O로 넘깁니다.'+(so?' <b style="color:var(--no)">품절취소로 정한 '+so+'건</b>도 들어 있어요. 빼려면 체크로 골라서 처리하세요.':'')+(l.length-ok.length?' 리오더·RT를 아직 안 정한 '+(l.length-ok.length)+'건은 O로 못 넘깁니다.':'')+'</div>'+((ok.length||ivO().length)?'<div class="row" style="margin-top:8px;gap:8px;flex-wrap:wrap">'+(ok.length?'<button class="pri" id="allIvO">'+ok.length+'건 모두 O로 넘기기</button>':'')+'<button class="pri" id="allIvShip" style="background:var(--ok)">송장 있는 '+(ok.filter(it=>!isHy(it)).length+ivO().length)+'건 바로 출고완료</button><span class="hint" style="align-self:center">O로 넘기고 오늘 날짜로 출고완료까지 한 번에 해요. 송장 없는 주문·더현대하이(홈페이지 처리 전)는 빠져요.</span></div>':''); })()
     : S.atab==='O' ? '<div class="hint">사방넷으로 들어온 주문(스마트스토어·카카오·쿠팡)만 있습니다. 더현대하이는 [더현대하이 홈페이지] 탭에서 처리하세요.</div>' : '');
+  $('#aTabNote').innerHTML = delistHtml() + $('#aTabNote').innerHTML;
   if(oTab) $('#aTabNote').innerHTML='<div class="row" style="gap:6px;margin-bottom:6px"><span class="hint">정렬 (주문 들어온 순서)</span><div class="seg hyseg" role="group" aria-label="정렬">'+[['new','최신순'],['old','오래된순']].map(([k,t])=>'<button type="button" data-osort="'+k+'" aria-pressed="'+((S.osort||'new')===k)+'">'+t+'</button>').join('')+'</div></div>'+oivHtml+$('#aTabNote').innerHTML;
   $('#stockBox').hidden=S.atab!=='X';
   $('#stockInfo').innerHTML = S.stock ? '<span class="hint">'+esc(S.stock.name)+' · '+(S.stock.when?'작성 '+esc(S.stock.when)+' · ':'')+S.stock.n.toLocaleString('ko-KR')+'줄 읽음. 새로고침하면 다시 올려야 합니다.</span>' : ($('#stockInfo').textContent.startsWith('읽지')||$('#stockInfo').textContent.startsWith('재고 파일을 읽는')? $('#stockInfo').innerHTML : '');
+  $('#wmsInfo').innerHTML = S.wms ? '<span class="hint">'+esc(S.wms.name)+' · '+S.wms.n.toLocaleString('ko-KR')+'개 상품코드 · 가용 있는 코드 '+S.wms.pos.toLocaleString('ko-KR')+'개. 새로고침하면 다시 올려야 합니다.</span>' : ($('#wmsInfo').textContent.startsWith('읽지')||$('#wmsInfo').textContent.startsWith('WMS 파일을 읽는')? $('#wmsInfo').innerHTML : '<span class="hint" style="color:var(--no)">WMS 파일을 올려야 리오더할 수 있습니다.</span>');
   const vis=new Set(rows.map(it=>it.id)); [...S.sel].forEach(id=>{ if(!vis.has(id)) S.sel.delete(id); });
   renderBulk(rows);
   const allOn=rows.length>0 && rows.every(it=>S.sel.has(it.id));
@@ -3690,6 +3697,7 @@ $('#admin').addEventListener('click', async e => {
     navigator.clipboard.writeText(t).then(()=>toast('주문번호를 복사했습니다. 더현대하이 홈페이지 검색칸에 붙여넣으세요.'), ()=>{ const ta=document.createElement('textarea'); ta.value=t; ta.rows=6; ta.style.width='100%'; $('#aTabNote').appendChild(ta); ta.select(); toast('자동 복사가 막혀 있어요. 아래 칸을 길게 눌러 복사하세요.'); }); return; }
   const mo=e.target.closest('[data-more]'); if(mo){ S.moreId=mo.dataset.more; renderAdmin(); return; }
   const bk=e.target.closest('[data-bulk]'); if(bk){ if(bk.dataset.bulk==='clear'){ S.sel.clear(); renderAdmin(); return; } if(bk.dataset.bulk==='del' && !arm(bk,'한 번 더 누르면 '+S.sel.size+'건 삭제')) return; if(['O','X','soldout','hyDone','hyUndo'].includes(bk.dataset.bulk) && !arm(bk,'한 번 더 누르면 '+S.sel.size+'건 처리')) return; if(bk.dataset.bulk==='ship' && !arm(bk,'한 번 더 누르면 '+S.sel.size+'건 출고완료')) return; if(bk.dataset.bulk==='undo'){ const ids=[...S.sel].filter(id=>{ const it=S.items.get(id); if(!it) return false; const v=view(Object.assign({id},it)); return v!=='pending'&&v!=='unconf'&&!it.shipped&&!it.cancelled; }); if(!arm(bk,'한 번 더 누르면 '+ids.length+'건 되돌림')) return; bk.disabled=true; toast(ids.length+'건 되돌리는 중…'); await pool(ids,4,id=>act.undo(id)); S.sel.clear(); renderAdmin(); toast(ids.length+'건을 되돌렸습니다.'); return; } if(bk.dataset.bulk==='ivDel'){ const ids=[...S.sel].filter(id=>(S.items.get(id)||{}).invoice); if(!arm(bk,'한 번 더 누르면 송장 '+ids.length+'건 지움')) return; bk.disabled=true; let n=0,f=0; for(const id of ids){ const it=S.items.get(id)||{}; try{ await setInvoice(id, it.shipped?it.shipDay:'', ''); n++; }catch(err){ f++; } } S.sel.clear(); renderAdmin(); toast('송장번호 '+n+'건을 지웠습니다.'+(f?' (실패 '+f+'건)':'')); return; } return runBulk(bk.dataset.bulk); }
+  const dl=e.target.closest('[data-delist]'); if(dl){ const x=delistList().find(v=>v.k===dl.dataset.delist); if(!x) return; await pool(x.ids,4,id=>w(()=>S.db.doc('items/'+id).update({delisted:Date.now()}))); toast('채널에서 내림으로 표시했습니다.'); return; }
   const ct=e.target.closest('[data-contact]'); if(ct){ act.contact(ct.closest('[data-id]').dataset.id, ct.dataset.contact); return; }
   const ac=e.target.closest('[data-ach]'); if(ac){ S.ach=ac.dataset.ach; renderAdmin(); return; }
   const wd=e.target.closest('[data-wday]'); if(wd){ S.wday=wd.dataset.wday; renderAdmin(); return; }
@@ -3705,7 +3713,9 @@ $('#admin').addEventListener('click', async e => {
     await ship([...new Set([...pre,...l.map(it=>it.id)])]); return; }
   if(e.target.id==='allIvO'){ if(!arm(e.target,'한 번 더 누르면 모두 O로')) return; const l=sorted().filter(ivToO); let n=0; await pool(l,3,async it=>{ const v=view(it); if(v==='pending'||v==='unconf'){ await act.decide(it.id,'O',true); n++; } else if(canOX(it)){ await act.wO(it.id); n++; } }); toast(n+'건을 O(출고가능)로 넘겼습니다. [② 운송장 대상]에서 볼 수 있어요.'); return; }
   if(e.target.id==='arriveDue'){ if(!arm(e.target,'한 번 더 누르면 입고 처리')) return; const ids=sorted().filter(it=>waiting(it)&&it.eta&&it.eta<=today()).map(it=>it.id); await pool(ids,3,id=>act.arrive(id)); toast(ids.length+'건을 매장에 다시 보냈습니다.'); return; }
-  const pl=e.target.closest('[data-plan]'); if(pl){ const id=pl.closest('[data-id]').dataset.id; return act.plan(id, pl.dataset.plan, pl.dataset.from||''); }
+  const pl=e.target.closest('[data-plan]'); if(pl){ const id=pl.closest('[data-id]').dataset.id;
+    if(pl.dataset.plan==='reorder'){ const s=stockFor(S.items.get(id)||{}); if(!S.wms){ toast('WMS 파일을 먼저 올려 주세요. 가용수량이 있어야 리오더할 수 있습니다.'); return; } if(s && s.found && !s.hq){ toast('WMS 가용 0이라 리오더할 수 없습니다. 품절취소로 정하고 채널에서 내려 주세요.'); return; } }
+    return act.plan(id, pl.dataset.plan, pl.dataset.from||''); }
   const sm=e.target.closest('[data-sm]'); if(sm){ S.smonth=sm.dataset.sm; renderSales(); return; }
   const pb=e.target.closest('[data-punch]'); if(pb){ const [d,c]=pb.dataset.punch.split('|'); return setPunch(pb.dataset.punch, {amount:salesAmt(d,c), at:Date.now()}); }
   const ub=e.target.closest('[data-unpunch]'); if(ub){ if(!arm(ub,'한 번 더 누르면 체크 해제')) return; return setPunch(ub.dataset.unpunch, null); }
@@ -4479,7 +4489,7 @@ async function saveShelfMap(prefix, map, extra){
 const isSo = it => view(it)==='X' && it.xPlan==='soldout' && !it.arrived;
 const autoRoBusy=new Set();
 function autoReorder(){
-  if(!S.stock || !S.db || !(S.isAdmin && S.unlocked)) return;
+  if(!S.stock || !S.wms || !S.db || !(S.isAdmin && S.unlocked)) return;   /* 창고 파일 + WMS 파일 둘 다 있어야 자동으로 리오더·품절취소를 정함 */
   /* 김포 재고 = 창고 파일 수량 − 오늘 O 누른 수량. 남은 재고는 먼저 들어온 주문부터 배정, 모자라면 리오더(본사 재고 있음)·품절취소(본사·RT 매장 모두 없음) */
   const key=st=>(st.byUpc?'u'+st.upc:'g'+st.code), left=new Map(), d0=dayStart();
   const get=st=>{ const k=key(st); if(!left.has(k)) left.set(k, st.mine); return k; };
@@ -4492,18 +4502,64 @@ function autoReorder(){
     if(st.hq>0) ro.push(it.id); else if(!st.stores.length) so.push(it.id); });
   if(!ro.length && !so.length) return;
   ro.concat(so).forEach(id=>autoRoBusy.add(id));
-  pool(ro.map(id=>[id,'reorder']).concat(so.map(id=>[id,'soldout'])),3,([id,v])=>act.autoRo(id,v)).then(()=>toast('김포 재고 부족: 리오더 '+ro.length+'건'+(so.length?' · 품절취소 '+so.length+'건':'')+'으로 넘겼습니다.'));
+  pool(ro.map(id=>[id,'reorder']).concat(so.map(id=>[id,'soldout'])),3,([id,v])=>act.autoRo(id,v)).then(()=>toast('김포 재고 부족: 리오더(WMS 가용 있음) '+ro.length+'건'+(so.length?' · 품절취소(WMS 가용 0) '+so.length+'건 → 채널에서 상품을 내려 주세요':'')+'으로 넘겼습니다.'));
 }
-const noHq = it => view(it)==='X' && !it.xPlan && (()=>{ const s=stockFor(it); return !!(s && s.found && !s.hq); })();
+const noHq = it => !!S.wms && view(it)==='X' && !it.xPlan && (()=>{ const s=stockFor(it); return !!(s && s.found && !s.hq); })();
+/* 이 주문에 맞는 MAKER코드 목록 (사이즈 있으면 사이즈까지 맞춤) */
+function wmsMakers(it, rows, byUpc){
+  if(byUpc) return [upcOf(it)];
+  const uniq=[...new Set(rows.map(r=>r.maker).filter(Boolean))], t=optText(it);
+  const hit=uniq.filter(m=>rows.some(r=>r.maker===m && sizeHit(r.size,t)));
+  return hit.length ? hit : uniq;
+}
+const wmsAv = m => S.wms ? Math.max(0, S.wms.av[m]||0) : 0;
+S.wms=null;
+$('#wmsFile').addEventListener('change', async e => {
+  const f=e.target.files[0]; if(!f) return;
+  const info=$('#wmsInfo'); info.textContent='WMS 파일을 읽는 중입니다…';
+  try{
+    let buf=new Uint8Array(await f.arrayBuffer());
+    if(buf[0]===0xD0 && buf[1]===0xCF){ const pw=$('#filePw').value||ls.get('hp_filepw')||''; const dec=await decryptOffice(buf, pw, ()=>{}); if(dec) buf=dec; }
+    const wb=XLSX.read(buf,{type:'array'}); const aoa=XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{header:1,raw:false,defval:''});
+    const hi=aoa.findIndex(r=>r.some(c=>String(c).replace(/\s/g,'')==='상품코드') && r.some(c=>String(c).replace(/\s/g,'')==='가용수량'));
+    if(hi<0) throw new Error('"상품코드"·"가용수량" 열이 있는 WMS 파일이 아닙니다.');
+    const N=aoa[hi].map(h=>String(h).replace(/\s/g,'')), ck=N.indexOf('상품코드'), ca=N.indexOf('가용수량'), cp=N.indexOf('품번');
+    const av={};
+    aoa.slice(hi+1).forEach(r=>{ const q=parseInt(String(r[ca]).replace(/[^\d-]/g,''),10)||0;
+      [r[ck], cp>=0?r[cp]:''].map(x=>String(x||'').trim()).filter((x,i,a)=>x && a.indexOf(x)===i).forEach(k=>{ av[k]=(av[k]||0)+q; }); });
+    const n=Object.keys(av).length; if(!n) throw new Error('상품 줄이 없습니다.');
+    S.wms={av, n, pos:Object.values(av).filter(v=>v>0).length, name:f.name};
+  }catch(err){ S.wms=null; info.textContent='읽지 못했습니다: '+(err.message||err); e.target.value=''; return; }
+  e.target.value=''; renderAdmin(); autoReorder(); wmsRecheck();
+});
+/* WMS 가용 0이 된 '리오더로 정함(파일 아직)' 주문은 품절취소로 옮김 */
+function wmsRecheck(){
+  if(!S.wms || !S.stock || !(S.isAdmin && S.unlocked)) return;
+  const l=sorted().filter(it=>view(it)==='X' && it.xPlan==='reorder' && !it.roFiledAt && !it.cancelled && (()=>{ const s=stockFor(it); return s && s.found && !s.hq; })());
+  if(!l.length) return;
+  pool(l,3,it=>w(()=>S.db.doc('items/'+it.id).update({xPlan:'soldout', planAt:Date.now(), eta:'', rtFrom:'', memo:(('WMS 가용 0 → 품절취소 · '+(it.memo||'')).slice(0,200))}))).then(()=>toast('WMS 가용 0인 리오더 '+l.length+'건을 품절취소로 옮겼습니다. 채널에서 상품을 내려 주세요.'));
+}
+/* 채널에서 내려야 할 상품: 품절취소로 정한 주문(최근 30일)의 상품, [채널에서 내렸음] 누르기 전까지 표시 */
+function delistList(){
+  const t0=Date.now()-30*864e5, g=new Map();
+  sorted().forEach(it=>{ if(it.xPlan!=='soldout' || it.delisted || (it.planAt||it.sentAt||0)<t0) return; const k=codeOf(it)||it.product; const x=g.get(k)||{k, p:it.product, ch:new Set(), ids:[]}; x.ch.add(it.channel); x.ids.push(it.id); g.set(k,x); });
+  return [...g.values()];
+}
+function delistHtml(){
+  const l=delistList(); if(!l.length) return '';
+  return '<div class="note" style="border-color:var(--no);margin-bottom:8px"><b style="color:var(--no)">📢 채널에서 내려야 할 상품 '+l.length+'개</b> <span class="hint">WMS 가용 0 · 품절취소 상품입니다. 채널에서 판매중지(품절) 처리한 뒤 [내렸음]을 눌러 주세요.</span><ul style="margin:6px 0 0;padding-left:18px">'+l.map(x=>'<li>'+esc(x.p)+' · <b>'+esc([...x.ch].join(', '))+'</b> <button class="sm" data-delist="'+esc(x.k)+'">내렸음</button></li>').join('')+'</ul></div>';
+}
 function stockFor(it){
   if(!S.stock) return null;
   const code=codeOf(it), upc=upcOf(it), byUpc=!!(upc && S.stock.maker[upc]);
   const rows=(byUpc ? S.stock.maker[upc] : S.stock.grc[code]) || [];
   const skip=st=>!RT_STORES.includes(st);
-  const hq=rows.filter(r=>r.store==='본사창고'&&r.qty>0).reduce((t,r)=>t+r.qty,0);
+  const hqFile=rows.filter(r=>r.store==='본사창고'&&r.qty>0).reduce((t,r)=>t+r.qty,0);
+  /* 본사 재고는 WMS 가용수량으로 판단: 같은 상품(사이즈 맞춘) MAKER코드들의 가용 합. WMS 파일이 없으면 0 (리오더 불가) */
+  const mks=wmsMakers(it, rows, byUpc), hq=S.wms ? mks.reduce((t,m)=>t+Math.max(0,S.wms.av[m]||0),0) : 0;
   const mine=rows.filter(r=>r.store.includes(home())&&r.qty>0).reduce((t,r)=>t+r.qty,0);
   const m=new Map(); rows.filter(r=>r.qty>0&&r.store!=='본사창고'&&!skip(r.store)).forEach(r=>{ const x=m.get(r.store)||{store:r.store,qty:0,sizes:[]}; x.qty+=r.qty; if(r.size && !byUpc) x.sizes.push(r.size+':'+r.qty); m.set(r.store,x); });
-  return {code, upc, byUpc, found:rows.length>0, hq, mine, stores:[...m.values()].sort((a,b)=>b.qty-a.qty)};
+  return {code, upc, byUpc, found:rows.length>0, hq, hqFile, wms:!!S.wms, mine, stores:[...m.values()].sort((a,b)=>b.qty-a.qty)};
 }
 $('#stockFile').addEventListener('change', async e => {
   const f=e.target.files[0]; if(!f) return;
@@ -4602,12 +4658,12 @@ function planCell(it){
   else if(!s.found) h+='<span class="hint">재고 파일에 '+esc(s.code||s.upc)+' 상품이 없습니다.</span>';
   else {
     h+='<span class="hint">'+(s.byUpc?'같은 바코드(옵션) 기준':'상품코드 '+esc(s.code)+' 기준')+(s.mine?' · 우리 매장 전산재고 '+s.mine+'개':'')+'</span>';
-    h+='<div class="row">'+(s.hq?'<span class="chip ok">본사창고 '+s.hq.toLocaleString('ko-KR')+'개 · 리오더 가능</span>':'<span class="chip no">본사창고 없음 · 품절취소 대상</span>')+'</div>';
+    h+='<div class="row">'+(!s.wms?'<span class="chip unc">WMS 파일 없음 · 리오더 불가</span>'+(s.hqFile?'<span class="hint">창고 파일 본사창고 '+s.hqFile+'개</span>':'') : s.hq?'<span class="chip ok">WMS 가용 '+s.hq.toLocaleString('ko-KR')+'개 · 리오더 가능</span>':'<span class="chip no">WMS 가용 0 · 품절취소 대상 · 채널에서 내리기</span>')+'</div>';
     const top=s.stores.slice(0,6);
     if(top.length) h+='<div class="row">'+top.map(x=>'<button class="sm rt" data-plan="rt" data-from="'+esc(x.store)+'">'+esc(x.store)+' '+x.qty+'개'+(x.sizes.length?' ('+esc(x.sizes.slice(0,4).join(', '))+(x.sizes.length>4?'…':'')+')':'')+' · RT</button>').join('')+'</div>';
     else h+='<span class="hint">RT 매장(대전·스페이스원·판교·송도·더현대서울·천호)에 재고가 없습니다.</span>';
   }
-  return '<div class="stk">'+h+'<div class="row"><button class="sm" data-plan="reorder">리오더로 정하기</button><button class="sm bx" data-plan="soldout">품절취소 연락</button></div>'+memoRow(it)+'</div>';
+  return '<div class="stk">'+h+'<div class="row"><button class="sm" data-plan="reorder"'+(s&&s.found&&s.hq?'':' disabled title="WMS 가용수량이 있어야 리오더할 수 있습니다"')+'>리오더로 정하기</button><button class="sm bx" data-plan="soldout">품절취소 연락</button></div>'+memoRow(it)+'</div>';
 }
 function renderBulk(rows){
   if(document.getElementById('bigTabs') && S.unlocked) setTimeout(renderNav,0);
@@ -4674,10 +4730,11 @@ function pickCands(it){
   const hq=rows.filter(r=>r.store==='본사창고'), pool=hq.length?hq:rows; if(!pool.length) return [];
   if(upc && S.stock.maker[upc]) return [pool[0]];
   const uniq=[...new Map(pool.map(r=>[r.maker,r])).values()], t=optText(it), hit=uniq.filter(r=>sizeHit(r.size,t));
-  return hit.length ? hit : uniq;
+  /* 같은 상품 MAKER코드가 여러 개면 WMS 가용 있는 코드를 먼저 */
+  return (hit.length ? hit : uniq).slice().sort((a,b)=>wmsAv(b.maker)-wmsAv(a.maker));
 }
 function pickRow(it){ return pickCands(it)[0]||null; }
-const RO_HEAD=['출고구분\n1:출고 2:반품','출고일자','창고코드','매장코드','행사코드','MAKER코드','코드명','사이즈','수량','현재가(판매가)','총 출고액','구분','요청사항','상품명','상품코드','','','주문번호','채널','구분','','필요수량','김포재고','본사재고','입수팩','다른 마켓코드 후보','비고'];
+const RO_HEAD=['출고구분\n1:출고 2:반품','출고일자','창고코드','매장코드','행사코드','MAKER코드','코드명','사이즈','수량','현재가(판매가)','총 출고액','구분','요청사항','상품명','상품코드','','','주문번호','채널','구분','','필요수량','김포재고','본사 가용(WMS)','입수팩','다른 마켓코드 후보','비고'];
 async function saveXlsx(aoa, sheet, filename, xls){
   const wb=XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(aoa), sheet);
   const r=await S.dl.save({filename, data:new Blob([XLSX.write(wb,{bookType:xls?'xls':'xlsx',type:'array'})],{type:xls?'application/vnd.ms-excel':'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'})});
@@ -4690,12 +4747,14 @@ async function dlReorderForm(again){
   const list=sorted().filter(it=>view(it)==='X' && it.xPlan==='reorder' && (again ? (it.roFiledAt||0)>=t0 : !it.roFiledAt));
   if(!list.length){ const und=sorted().filter(it=>view(it)==='X'&&!it.xPlan).length; toast(again?'오늘 받은 리오더 파일이 없습니다.' : und?'새로 리오더로 정한 상품이 없습니다. 아직 안 정한 '+und+'건은 [리오더로 정하기]를 먼저 눌러 주세요.':'새로 리오더할 상품이 없습니다.'); return; }
   if(!window.XLSX||!S.dl){ toast('이 화면에서는 파일 저장을 쓸 수 없습니다. PC 브라우저에서 열어 주세요.'); return; }
-  if(!S.stock) toast('창고 재고 파일을 올리지 않아서 MAKER코드·가격·재고 칸이 비어 있습니다.');
+  if(!S.stock || !S.wms){ toast('창고 재고 파일과 WMS 파일을 둘 다 올려야 리오더 파일을 받을 수 있습니다.'); return; }
+  const zero=list.filter(it=>{ const s=stockFor(it); return s && s.found && !s.hq; });
+  if(zero.length){ for(let i=list.length-1;i>=0;i--) if(zero.includes(list[i])) list.splice(i,1); wmsRecheck(); toast('WMS 가용 0인 '+zero.length+'건은 리오더에서 빼고 품절취소로 옮깁니다. 채널에서 상품을 내려 주세요.'); if(!list.length) return; }
   const d=today().replace(/-/g,''), groups=new Map();
   list.forEach(it=>{ const r=pickRow(it), k=(r&&r.maker)||(codeOf(it)+'|'+(it.option||'')); const g=groups.get(k)||{it, r, need:0, orders:[], ch:new Set()}; g.need+=Number(it.qty)||1; const o=ord(it.id,'orderNo'); if(o) g.orders.push(o); g.ch.add(it.channel); groups.set(k,g); });
   const sumAt=(maker,f)=> S.stock&&maker ? (S.stock.maker[maker]||[]).filter(f).reduce((t,x)=>t+Math.max(0,x.qty),0) : '';
   const aoa=[RO_HEAD].concat([...groups.values()].map(g=>{ const r=g.r;
-    return ['1', d, '00', S.cfg.roStore||'3000', '00', r?r.maker:'', r?r.name:'', r?r.size:'', g.need, r&&r.price?r.price:'', r&&r.price?g.need*r.price:'', '온라인', (r&&r.pack&&g.need<r.pack)?'입수팩 이하':'', g.it.product, codeOf(g.it).toLowerCase(), '', '', g.orders.join(', '), [...g.ch].join(', '), '', '', g.need, r?sumAt(r.maker,x=>x.store.includes(home())):'', r?sumAt(r.maker,x=>x.store==='본사창고'):'', r&&r.pack?r.pack:'', (()=>{ const c=pickCands(g.it).slice(1); return c.map(x=>x.maker+(x.size?'('+x.size+')':'')).join(', '); })(), ''];
+    return ['1', d, '00', S.cfg.roStore||'3000', '00', r?r.maker:'', r?r.name:'', r?r.size:'', g.need, r&&r.price?r.price:'', r&&r.price?g.need*r.price:'', '온라인', (r&&r.pack&&g.need<r.pack)?'입수팩 이하':'', g.it.product, codeOf(g.it).toLowerCase(), '', '', g.orders.join(', '), [...g.ch].join(', '), '', '', g.need, r?sumAt(r.maker,x=>x.store.includes(home())):'', r?wmsAv(r.maker):'', r&&r.pack?r.pack:'', (()=>{ const c=pickCands(g.it).slice(1); return c.map(x=>x.maker+(x.size?'('+x.size+')':'')).join(', '); })(), ''];
   }));
   try{ if(await saveXlsx(aoa, d.slice(4), '리오더_'+d+'.xlsx')){ if(!again) await markFiled(list,'roFiledAt'); toast(groups.size+'개 상품('+list.length+'건) 리오더 파일을 받았습니다.'); } }catch(e){ toast('파일을 저장하지 못했습니다.'); }
 }
